@@ -41,6 +41,7 @@ class PublicTreeGateTests(unittest.TestCase):
             "resume.pdf",
             "fixtures/candidate.docx",
             "data/application.sqlite3",
+            "exports/profile.chvault",
             "certs/client.pem",
             ".npmrc",
         ):

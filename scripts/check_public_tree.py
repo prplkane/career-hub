@@ -31,6 +31,7 @@ PRIVATE_PREFIXES = (
 )
 PRIVATE_SUFFIXES = {
     ".7z",
+    ".chvault",
     ".csv",
     ".db",
     ".doc",

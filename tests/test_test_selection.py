@@ -52,7 +52,7 @@ class SelectionTests(unittest.TestCase):
 
 
 class CIPolicyTests(unittest.TestCase):
-    def test_selected_dev_workflows_use_chromium_and_the_built_sidecar(self):
+    def test_selected_workflows_use_chromium_and_the_built_sidecar_on_all_prs(self):
         root = Path(__file__).resolve().parents[1]
         ci = yaml.load((root / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
         outputs = ci["jobs"]["privacy"]["outputs"]
@@ -65,8 +65,7 @@ class CIPolicyTests(unittest.TestCase):
         self.assertLess(build, run)
         self.assertLess(install, run)
         for index in (install, run):
-            self.assertEqual(steps[index]["if"],
-                             "github.event.repository.private && needs.privacy.outputs.workflows == 'true'")
+            self.assertEqual(steps[index]["if"], "needs.privacy.outputs.workflows == 'true'")
         self.assertEqual(steps[run]["env"]["CAREER_HUB_SIDECAR_BINARY"],
                          "packaging/dist/go-onedir/career-hub-sidecar/career-hub-sidecar.exe")
 

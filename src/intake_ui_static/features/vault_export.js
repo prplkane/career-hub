@@ -76,18 +76,55 @@ export function readVaultBundleFile(file) {
   });
 }
 
-function saveBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
+function startDownload(url, filename) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+  }
 }
 
-export async function exportCareerVault({ client = api, save = saveBlob, signal } = {}) {
+async function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const desktop = window.careerHubDesktop?.vaultExport;
+    if (typeof desktop?.onProgress !== "function") {
+      startDownload(url, filename);
+      return { status: "requested" };
+    }
+    return await new Promise((resolve, reject) => {
+      // Bound a missing host acknowledgement. After the OS dialog opens the
+      // user can take as long as they need to choose a destination.
+      let timer;
+      const unsubscribe = desktop.onProgress((result) => {
+        if (result.url !== url) return;
+        clearTimeout(timer);
+        if (result.status === "started") return;
+        unsubscribe();
+        resolve(result);
+      });
+      timer = setTimeout(() => {
+        unsubscribe();
+        resolve({ status: "unconfirmed" });
+      }, 15_000);
+      try {
+        startDownload(url, filename);
+      } catch (error) {
+        clearTimeout(timer);
+        unsubscribe();
+        reject(error);
+      }
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function exportCareerVault({ client = api, save = saveBlob, onPrepared, signal } = {}) {
   const response = await client.raw(VAULT_EXPORT_PATH, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -96,9 +133,17 @@ export async function exportCareerVault({ client = api, save = saveBlob, signal 
   });
   const blob = await response.blob();
   const filename = vaultExportFileName(response.headers.get("content-disposition"));
-  save(blob, filename);
-  return filename;
+  onPrepared?.();
+  return save(blob, filename);
 }
+
+const SAVE_MESSAGES = {
+  saved: "Export saved.",
+  canceled: "Export canceled. No file was saved.",
+  failed: "The export could not be saved. Choose another location and try again.",
+  unconfirmed: "Career Hub could not confirm the save. Check your destination before trying again.",
+  requested: "Download requested. Check your browser’s downloads for the result.",
+};
 
 export async function initVaultExport({ client = api, root = document.querySelector("#vault-export-settings") } = {}) {
   if (!root) return;
@@ -111,13 +156,19 @@ export async function initVaultExport({ client = api, root = document.querySelec
     busy = true;
     button.disabled = true;
     root.setAttribute("aria-busy", "true");
+    saved.textContent = "";
     saved.hidden = true;
     status.textContent = "Preparing the export file…";
     try {
-      saved.textContent = await exportCareerVault({ client, signal: AbortSignal.timeout(65_000) });
-      saved.hidden = false;
-      // The page cannot see whether the Save dialog was confirmed or canceled.
-      status.textContent = "Export file ready. If you saved it, keep it private and delete it after importing.";
+      const result = await exportCareerVault({
+        client, signal: AbortSignal.timeout(65_000),
+        onPrepared: () => { status.textContent = "Choose where to save the export file."; },
+      });
+      status.textContent = SAVE_MESSAGES[result.status] || SAVE_MESSAGES.unconfirmed;
+      if (result.status === "saved") {
+        saved.textContent = result.filename;
+        saved.hidden = false;
+      }
     } catch (error) {
       status.textContent = vaultExportErrorMessage(error);
     } finally {

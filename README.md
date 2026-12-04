@@ -103,6 +103,11 @@ npm --prefix desktop run build:go-sidecar
 .\scripts\start_career_hub.ps1
 ```
 
+To build an installer from your current working files, run `npm run build:local`
+from the root after installing the desktop dependencies. The Windows Dev installer
+is in `desktop/out/local/make/squirrel.windows/x64/`. You can build before
+committing, and open a PR here when your change is ready for review.
+
 Development data lives in `%LOCALAPPDATA%\CareerHub\dev`, never in the
 checkout. Run the checks:
 

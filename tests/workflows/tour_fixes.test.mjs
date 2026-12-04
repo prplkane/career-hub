@@ -48,17 +48,27 @@ test("Resumes: mismatched content is refused, unreviewable formats are explained
       await page.locator("#library-resume-message.error").waitFor();
       assert.deepEqual(await storedResumeFiles(home), []);
     });
-    await step("a real PDF signature is stored", async () => {
+    await step("a real PDF is stored while the next DOCX is selected", async () => {
       await chooseApplicationResume(page, "Synthetic_SOC.pdf", "%PDF-1.7\n% synthetic test resume\n");
+      const save = page.locator("#save-library-resume-button");
+      // The app's click handler starts the upload first. Select the next file
+      // in that same event, before even a loopback response can finish it.
+      await save.evaluate((button) => button.addEventListener("click", () => {
+        const files = new DataTransfer();
+        files.items.add(new File(["PK\x03\x04synthetic"], "Synthetic.docx"));
+        const input = document.querySelector("#library-resume-file");
+        input.files = files.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, { once: true }));
       const [response] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith("/api/resumes") && r.request().method() === "POST"),
-        page.locator("#save-library-resume-button").click(),
+        save.click(),
       ]);
       assert.equal(response.status(), 201);
+      await page.locator("#save-library-resume-button:enabled").waitFor();
       assert.equal((await storedResumeFiles(home)).length, 1);
     });
     await step("a DOCX choice shows no review notice", async () => {
-      await chooseApplicationResume(page, "Synthetic.docx", "PK\x03\x04synthetic");
       assert.equal((await page.locator("#library-resume-message").textContent()).trim(), "");
     });
     await step("an auto-filled name follows the file; a typed name is kept", async () => {

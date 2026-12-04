@@ -1,7 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const childProcess = require("node:child_process");
-const { verifyGoSidecarPackageInput } = require("./src/package_manifest");
+const { verifyPackageSource } = require("./scripts/verify-package-source.cjs");
 
 const {
   assertGeneratedResourceInventory,
@@ -23,6 +22,7 @@ const projectRoot = path.resolve(desktopRoot, "..");
 const generatedResources = path.join(desktopRoot, ".generated", "career-hub");
 const preparedMetadata = activeBuildMetadata();
 const goPreview = preparedMetadata.sidecarRuntime === "go-preview";
+const localBuild = process.env.CAREER_HUB_LOCAL_BUILD === "1";
 const sidecarResources = path.join(
   projectRoot,
   "packaging",
@@ -87,9 +87,8 @@ async function applyElectronFuses(_forgeConfig, packageResult) {
 }
 
 module.exports = {
-  // Squirrel clears its make directory, including RELEASES. Keep preview
-  // outputs below their own root so a build cannot replace Python artifacts.
-  outDir: goPreview ? "out/go-preview" : "out",
+  // Each maker clears its destination, so local and preview builds need their own output.
+  outDir: localBuild ? "out/local" : goPreview ? "out/go-preview" : "out",
   packagerConfig: {
     appVersion: readCanonicalApplicationVersion(projectRoot),
     asar: true,
@@ -131,14 +130,10 @@ module.exports = {
       if (metadata.sidecarRuntime !== preparedMetadata.sidecarRuntime) {
         throw new Error("DESKTOP_PREPARED_RUNTIME_CHANGED");
       }
-      {
-        if (platform !== "win32" || arch !== "x64") throw new Error("GO_WINDOWS_X64_REQUIRED");
-        const git = (args) => childProcess.execFileSync("git", args, { cwd: projectRoot, encoding: "utf8", maxBuffer: 1024 * 1024 });
-        if (git(["status", "--porcelain"]).length) throw new Error("GO_CLEAN_SOURCE_REQUIRED");
-        verifyGoSidecarPackageInput({ artifactRoot: sidecarResources, projectRoot,
-          appVersion: metadata.appVersion, expectedSourceCommit: git(["rev-parse", "HEAD"]).trim(),
-          platform, requireClean: true });
-      }
+      if (platform !== "win32" || arch !== "x64") throw new Error("GO_WINDOWS_X64_REQUIRED");
+      verifyPackageSource({
+        ...metadata, artifactRoot: sidecarResources, projectRoot, platform, localBuild,
+      });
     },
     postPackage: applyElectronFuses,
   },

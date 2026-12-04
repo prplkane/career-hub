@@ -10,7 +10,11 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const repo = path.resolve(__dirname, "..");
-const packageRoot = path.join(repo, "desktop/out/go-preview/career-hub-go-preview-win32-x64");
+const localBuild = process.argv[2] === "--local";
+assert.equal(process.argv.length, localBuild ? 3 : 2, "expected an optional --local argument");
+const channel = localBuild ? "dev" : "dev-go-preview";
+const packageRoot = path.join(repo, "desktop/out", localBuild
+  ? "local/career-hub-win32-x64" : "go-preview/career-hub-go-preview-win32-x64");
 const executable = path.join(packageRoot, "career-hub.exe");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const hash = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -66,8 +70,8 @@ async function run(root, index) {
     const agentHeaders = { "X-Career-Hub-Token": connection.token };
     const capabilities = await (await fetch(origin + "/api/session", { headers: agentHeaders, signal: AbortSignal.timeout(5000) })).json();
     assert.equal(capabilities.token, undefined);
-    assert.equal(capabilities.capabilities.email_connection, false);
-    for (const [method, route] of [["GET", "/api/vault/setup"], ["POST", "/api/discoveries/email-imports"]]) {
+    assert.equal(capabilities.capabilities.email_connection, true, "Windows application feature is available");
+    for (const [method, route] of [["GET", "/api/email/connection"], ["GET", "/api/vault/setup"], ["POST", "/api/discoveries/email-imports"]]) {
       const outside = await fetch(origin + route, { method, headers: agentHeaders, signal: AbortSignal.timeout(5000) });
       assert.equal(outside.status, 403, `agent token reached ${route}`);
     }
@@ -99,20 +103,27 @@ async function run(root, index) {
   assert.equal(entries.some((entry) => /^\/(?:out|\.generated|scripts|tests)(?:\/|$)/.test(entry.replaceAll("\\", "/"))), false,
     "generated output or development-only files were embedded in app.asar");
   const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot, "resources/career-hub/build-metadata.json"), "utf8"));
-  assert.equal(metadata.sidecar_runtime, "go-preview");
+  assert.equal(metadata.sidecar_runtime, localBuild ? "go" : "go-preview");
+  assert.equal(metadata.channel, "dev");
   assert.equal(metadata.update_feed_url, null);
   const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot, "resources/career-hub-sidecar/sidecar-manifest.json"), "utf8"));
   assert.equal(manifest.layout, "go-onedir");
   assert.equal(manifest.files.some((entry) => /\.py[co]?$/.test(entry.path)), false);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "career-hub-go-package-"));
-  const marker = path.join(root, "Local/CareerHub/dev-go-preview/.career_hub_data_home.json");
+  const marker = path.join(root, "Local/CareerHub", channel, ".career_hub_data_home.json");
+  if (localBuild) {
+    const ui = "src/intake_ui_static/index.html";
+    assert.equal(hash(path.join(packageRoot, "resources/career-hub-sidecar", ui)), hash(path.join(repo, ui)));
+  }
   console.log(JSON.stringify({ stage: "starting", root, sourceCommit: manifest.source_commit }));
   const first = await run(root, 0);
   const identity = hash(marker);
   const second = await run(root, 1);
   assert.equal(hash(marker), identity);
   assert.notEqual(first.token, second.token, "the agent token did not rotate on restart");
-  assert.equal(fs.existsSync(path.join(root, "Local/CareerHub/dev")), false);
+  for (const other of ["stable", localBuild ? "dev-go-preview" : "dev"]) {
+    assert.equal(fs.existsSync(path.join(root, "Local/CareerHub", other)), false);
+  }
   console.log(JSON.stringify({ result: "PASS", root, sourceCommit: manifest.source_commit,
     scope: "Unmodified packaged Windows Go app: synthetic first run, SEC-250 admission (no HTTP token, scoped agent file), restart token rotation, normal close; import/dedup are covered by smoke:native-desktop; no installer, live email, full UI or update qualification." }));
 })().catch((error) => { console.error(error.stack); process.exitCode = 1; });

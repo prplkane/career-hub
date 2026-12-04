@@ -31,15 +31,18 @@ test("export posts the fixed request and saves the opaque bytes under the server
     },
   };
   let saved;
-  const name = await exportCareerVault({ client, save: (value, filename) => { saved = { value, filename }; } });
-  assert.equal(name, "career-vault-export-2026-11-18.chvault");
+  const result = await exportCareerVault({ client, save: async (value, filename) => {
+    saved = { value, filename };
+    return { status: "saved", filename: "My copy.chvault" };
+  } });
+  assert.deepEqual(result, { status: "saved", filename: "My copy.chvault" });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/api/vault/export");
   assert.equal(calls[0].options.method, "POST");
   assert.equal(calls[0].options.body, '{"contract_version":1}');
   assert.equal(calls[0].options.headers["Content-Type"], "application/json");
   assert.equal(saved.value, blob, "the downloaded bytes are saved untouched");
-  assert.equal(saved.filename, name);
+  assert.equal(saved.filename, "career-vault-export-2026-11-18.chvault");
 });
 
 test("download names are fixed; anything else falls back to a safe name", () => {
@@ -110,7 +113,10 @@ test("every new visible string has a Russian translation", () => {
   const strings = [
     ...[...exportSource.matchAll(/^\s+VAULT_[A-Z_]+: "([^"]+)",$/gm)].map((match) => match[1]),
     "Career Vault export", "Nothing exported yet.", "Export Career Vault", "Preparing the export file…",
-    "Export file ready. If you saved it, keep it private and delete it after importing.", "The export did not finish. No file was saved.",
+    "Choose where to save the export file.", "Export saved.", "Export canceled. No file was saved.",
+    "The export could not be saved. Choose another location and try again.",
+    "Career Hub could not confirm the save. Check your destination before trying again.",
+    "Download requested. Check your browser’s downloads for the result.", "The export did not finish. No file was saved.",
     "Career Vault export file", "Check the export file before confirming its import.",
     "The export file does not contain a valid Career Vault.", "Choose a Career Vault export file.", "Choose a file that ends in .chvault.",
     "This file is not encrypted. It contains your contact details and work-authorization facts. Keep it somewhere private and delete it after importing.",

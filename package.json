@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Maintainer-only rendered browser smoke tooling for the local Career Hub application.",
   "scripts": {
+    "build:local": "node desktop/scripts/build-local.cjs",
     "test": "npm run test:fast",
     "test:fast": "node --test tests/*.test.mjs tests/*.test.js tests/*.test.cjs",
     "test:workflows": "node --test --test-concurrency=1 tests/workflows/*.test.mjs",

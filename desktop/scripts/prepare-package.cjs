@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 
-const childProcess = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { verifyGoSidecarPackageInput } = require("../src/package_manifest");
+const { verifyPackageSource } = require("./verify-package-source.cjs");
 const { METADATA_SCHEMA_VERSION, GO_PREVIEW_METADATA_SCHEMA_VERSION } = require("../src/build_metadata");
 const { prepareGeneratedResources } = require("../src/generated_resources");
 const {
@@ -36,21 +35,7 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\n$/.test(version)) {
   throw new Error("VERSION must contain one canonical release SemVer");
 }
 
-function gitOutput(args) {
-  return childProcess.execFileSync("git", args, {
-    cwd: projectRoot,
-    encoding: "utf8",
-    maxBuffer: 1024 * 1024,
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-}
-
-const sourceCommit = gitOutput(["rev-parse", "HEAD"]).trim();
-const sourceTreeDirty = gitOutput(["status", "--porcelain"]).length > 0;
-if (sourceTreeDirty) {
-  throw new Error("Go packages require a clean source checkout");
-}
-
+const localBuild = process.env.CAREER_HUB_LOCAL_BUILD === "1";
 const sidecarRoot = path.join(
   projectRoot,
   "packaging",
@@ -58,17 +43,16 @@ const sidecarRoot = path.join(
   "go-onedir",
   "career-hub-sidecar",
 );
-verifyGoSidecarPackageInput({
+verifyPackageSource({
   appVersion: version.trimEnd(),
   artifactRoot: sidecarRoot,
-  expectedSourceCommit: sourceCommit,
   platform: process.platform,
   projectRoot,
-  requireClean: true,
+  channel, updateFeedUrl, sidecarRuntime: goPreview ? "go-preview" : "go", localBuild,
 });
 
 // A migration preview must not prune artifacts of the existing Python product.
-if (!goPreview) {
+if (!goPreview && !localBuild) {
   pruneVersionedDesktopArchives({ currentVersion: version.trimEnd(), projectRoot });
 }
 prepareWindowsInstallerToolchain({ desktopRoot });

@@ -53,9 +53,48 @@ test("Career Vault: export from one Home and import the file into a second", { t
       const target = path.join(path.dirname(home), "export.chvault");
       await download.saveAs(target);
       exported = await fs.readFile(target);
-      await page.locator("#vault-export-status").filter({ hasText: "Export file ready." }).waitFor();
+      await page.locator("#vault-export-status").filter({ hasText: "Download requested." }).waitFor();
+      assert.equal(await page.locator("#vault-export-file").isHidden(), true);
       assert.match(exported.subarray(0, 60).toString("utf8"), /^\{"format":"career-hub-vault-bundle","format_version":1/);
       sourceFiles = await vaultBytes(home);
+    });
+    await step("Settings waits for the matching desktop result and permits retry", async () => {
+      await page.evaluate(() => {
+        let progress;
+        window.careerHubDesktop = { ...window.careerHubDesktop, vaultExport: {
+          onProgress(callback) {
+            progress = callback;
+            return () => { progress = null; };
+          },
+        } };
+        document.addEventListener("click", (event) => {
+          const anchor = event.target;
+          if (!(anchor instanceof HTMLAnchorElement) || !anchor.download.endsWith(".chvault")) return;
+          event.preventDefault();
+          const url = anchor.href;
+          progress({ url, status: "started" });
+          progress({ url: url + "-other", status: "saved", filename: "Other.chvault" });
+          window.finishTestExport = (status) => {
+            progress({ url, status, filename: status === "saved" ? "Selected name.chvault" : "" });
+            delete window.finishTestExport;
+          };
+        }, true);
+      });
+      const button = page.locator("#vault-export-start");
+      const file = page.locator("#vault-export-file");
+      for (const [outcome, message] of [
+        ["saved", "Export saved."], ["canceled", "Export canceled."], ["failed", "The export could not be saved."],
+      ]) {
+        await button.click();
+        await page.waitForFunction(() => typeof window.finishTestExport === "function");
+        assert.equal(await button.isDisabled(), true);
+        assert.equal(await file.isHidden(), true);
+        await page.evaluate((result) => window.finishTestExport(result), outcome);
+        await page.locator("#vault-export-status").filter({ hasText: message }).waitFor();
+        assert.equal(await button.isEnabled(), true);
+        assert.equal(await file.isVisible(), outcome === "saved");
+        assert.equal(await file.textContent(), outcome === "saved" ? "Selected name.chvault" : "");
+      }
     });
   });
   for (const language of ["en", "ru"]) {

@@ -33,6 +33,7 @@ const {
   validateSidecarDeployment,
 } = require("./app_paths");
 const { loadBuildMetadata } = require("./build_metadata");
+const { observeVaultExportDownloads } = require("./vault_export_download");
 const { readLaunchConfiguration } = require("./launch_configuration");
 const {
   isTrustedLoadingUrl,
@@ -788,6 +789,20 @@ function runPrimaryInstance() {
   });
 
   function configureWindow(window) {
+    window.webContents.on("will-prevent-unload", (event) => {
+      if (!isCurrentWindow(window) || !isOwnedAppUrl(window.webContents.getURL(), ownedOrigin)) return;
+      const preference = uiPreferenceStore?.read()["careerHub.locale"];
+      const language = !preference || preference === "system" ? app.getPreferredSystemLanguages()[0] : preference;
+      const russian = /^ru(?:-|$)/i.test(language || "");
+      const choice = dialog.showMessageBoxSync(window, {
+        type: "question",
+        message: russian ? "Отменить несохранённые изменения?" : "Discard unsaved changes?",
+        buttons: russian ? ["Продолжить редактирование", "Отменить изменения"] : ["Keep editing", "Discard changes"],
+        defaultId: 0, cancelId: 0,
+      });
+      // Electron lets a page which vetoed unloading leave only on this explicit choice.
+      if (choice === 1) event.preventDefault();
+    });
     window.webContents.setWindowOpenHandler((details) => {
       if (
         isAllowedPreviewWindowRequest(
@@ -852,6 +867,12 @@ function runPrimaryInstance() {
         registerLoadingProtocol(protocol, loadingRoot);
         Menu.setApplicationMenu(null);
         denySessionPermissions(session.defaultSession);
+        observeVaultExportDownloads(session.defaultSession, () => {
+          if (isCurrentWindow(mainWindow) && isOwnedAppUrl(mainWindow.webContents.getURL(), ownedOrigin)) {
+            return mainWindow.webContents;
+          }
+          return null;
+        });
       });
     }
     return hostInitializationPromise;

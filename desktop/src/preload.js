@@ -22,6 +22,14 @@ contextBridge.exposeInMainWorld(
     session: Object.freeze({
       token: () => ipcRenderer.invoke("career-hub:session:token"),
     }),
+    vaultExport: Object.freeze({
+      onProgress: (callback) => {
+        if (typeof callback !== "function") throw new TypeError("Vault export callback is required");
+        const listener = (_event, result) => callback(result);
+        ipcRenderer.on("career-hub:vault-export:progress", listener);
+        return () => ipcRenderer.removeListener("career-hub:vault-export:progress", listener);
+      },
+    }),
     preferences: Object.freeze({
       snapshot: readUiPreferences(),
       getSystemLanguage: () => readUiPreferences().systemLanguage,
