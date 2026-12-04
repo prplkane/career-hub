@@ -3,7 +3,7 @@ module careerhub.local/backend
 go 1.27.4
 
 require (
-	github.com/emersion/go-imap/v2 v2.0.0-beta.8
+	github.com/emersion/go-imap/v2 v2.0.0-beta.9
 	github.com/ledongthuc/pdf v0.0.0-20260907135840-6c8c28e0e8a0
 	github.com/signintech/gopdf v0.38.3
 	go.yaml.in/yaml/v4 v4.0.0-rc.6
