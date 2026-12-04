@@ -22,7 +22,7 @@ uses the locked Electron package's bundled checksums. See the
 Use the pinned Node on PATH. If Go is elsewhere, set `CAREER_HUB_GO_EXECUTABLE`
 to its absolute path. The builder normally requires a clean checkout. For
 local development only, `node desktop/scripts/build-go-sidecar.cjs --allow-dirty`
-creates an explicitly marked artifact; installer preparation refuses it.
+creates an explicitly marked artifact for the development launcher.
 
 The launcher opens the desktop. Close the window to stop the owned backend.
 Ordinary development uses `%LOCALAPPDATA%\CareerHub\dev`, with separate
@@ -68,9 +68,13 @@ their omission does not prove those qualifications. Python remains a
 development dependency for the skill audit, public-tree gate and extension
 builder; it is not a product runtime.
 
-Build the standard installer from clean source with
-`npm --prefix desktop run make:windows:dev`. Stable packaging uses the same
-Go runtime and does not publish a release. See [packaging](../../packaging/README.md).
+From the repository root, run `npm run build:local` to build the current
+working files into a Windows Dev installer. It selects the Go toolchain from
+`backend/go.mod`, rebuilds the sidecar, and writes the installer under
+`desktop/out/local/make/squirrel.windows/x64/`. For repeated tests at the same
+version, launch `desktop/out/local/career-hub-win32-x64/career-hub.exe` directly.
+Both use the Dev Data Home. Stable keeps its own Home and update feed.
+See [packaging](../../packaging/README.md) for release builds.
 
 ## Local checks before push
 
@@ -104,8 +108,8 @@ Keep a clean checkout before pushing: the hook tests the committed files at
 HEAD, checks every outgoing commit snapshot for privacy, and scans outgoing
 history with Gitleaks. A secret/private file committed then deleted still fails.
 These scanners detect known patterns and forbidden files, not every possible
-personal identifier. Commit messages/authorship and previously published history
-are not certified for public release; use the separate public-export review.
+personal identifier. Review the outgoing commits, messages and authorship
+before pushing a branch to the source repository.
 If a remote base is missing locally, fetch it and retry. New-branch selection
 excludes only the destination remote's fetched history. Branch pushes at HEAD
 are supported; non-HEAD branches and tags stop with instructions for separate

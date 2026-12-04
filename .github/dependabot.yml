@@ -1,0 +1,83 @@
+# Dependabot version updates. Security alerts are reported separately and are
+# not affected by the monthly schedule.
+#
+# Exact pins enforced by repository checks are ignored here, because a bot PR
+# that changes them always fails CI. Upgrade those by hand with their
+# qualification step; Dependabot alerts still report their advisories.
+# - desktop: Electron, Forge, the Squirrel installer packages and the reviewed
+#   extract-zip alias (desktop/scripts/check-foundation.cjs)
+# - backend: modernc.org/sqlite and modernc.org/libc, which move together; the
+#   SQLite version is pinned by TestNativeBuildFingerprint
+#
+# The cooldown waits a week after a release before proposing it, so a
+# compromised or yanked release is usually caught before it reaches a PR.
+
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      - dependency-name: modernc.org/sqlite
+      - dependency-name: modernc.org/libc
+    groups:
+      go-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      - dependency-name: electron
+      - dependency-name: "@electron-forge/*"
+      - dependency-name: electron-squirrel-startup
+      - dependency-name: extract-zip
+    groups:
+      desktop-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      tooling-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]

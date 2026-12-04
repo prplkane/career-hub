@@ -85,10 +85,9 @@ import {
 } from "./features/job_instructions.js";
 import {
   ensureVaultSetup,
+  hasUnsavedProfileChanges,
   initProfile,
-  loadEligibilityProfile,
-  loadHardBlockerPolicy,
-  loadVaultProfile,
+  loadProfileEditor,
 } from "./features/profile.js";
 import {
   clearSourceUploadCheck,
@@ -1346,16 +1345,20 @@ async function saveLibraryResume() {
     const resume = await api.uploadResumeVersion(file, elements.libraryResumeDisplayName.value.trim());
     invalidateResumeLibraryManagement();
     await loadResumeLibrary();
-    // A file chosen while this one was saving keeps its own name.
+    // A newer selection owns the form fields and its format notice.
     if (elements.libraryResumeFile.files[0] === file) {
       elements.libraryResumeFile.value = "";
       elements.libraryResumeDisplayName.value = "";
+      elements.libraryResumeMessage.textContent = `Saved ${resume.display_name}. It is now available in Applications.`;
     }
-    elements.libraryResumeMessage.textContent = `Saved ${resume.display_name}. It is now available in Applications.`;
     toast.show({ message: `Resume saved: ${resume.display_name}.` });
   } catch (error) {
-    elements.libraryResumeMessage.className = "form-message error";
-    elements.libraryResumeMessage.textContent = formatRequestError(error);
+    if (elements.libraryResumeFile.files[0] === file) {
+      elements.libraryResumeMessage.className = "form-message error";
+      elements.libraryResumeMessage.textContent = formatRequestError(error);
+    } else {
+      toast.show({ message: formatRequestError(error) });
+    }
   } finally {
     state.libraryResumeUploadLoading = false;
     elements.saveLibraryResumeButton.disabled = false;
@@ -2157,9 +2160,7 @@ async function ensureViewData(viewName, { force = false } = {}) {
   if (viewName === "profile") {
     if (!await ensureVaultSetup()) return;
     await Promise.all([
-      loadVaultProfile({ refresh: force }),
-      loadEligibilityProfile(),
-      loadHardBlockerPolicy(),
+      loadProfileEditor({ refresh: force }),
       loadApplicationHelperConfiguration(),
       loadDocuments(),
     ]);
@@ -2944,7 +2945,7 @@ window.addEventListener("popstate", () => { void restoreLocalRoute(); });
 if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
 window.addEventListener("beforeunload", (event) => {
   if (!state.reviewDirty && !state.materialEditorDirty
-      && !state.resumeMaterialDirty && !state.resumePlanDirty) return;
+      && !state.resumeMaterialDirty && !state.resumePlanDirty && !hasUnsavedProfileChanges()) return;
   event.preventDefault();
   event.returnValue = "";
 });

@@ -11,6 +11,15 @@ import {
 
 // Bootstrap hooks supplied by app.js through initProfile().
 let ensureViewData = null;
+let profileSaving = false;
+
+export function hasUnsavedProfileChanges() {
+  return state.profileFormDirty || state.eligibilityProfileDirty || state.hardBlockerPolicyDirty;
+}
+
+function updateProfileCancelButton() {
+  elements.cancelProfileButton.disabled = profileSaving || state.eligibilityProfileSaving || state.hardBlockerPolicySaving;
+}
 
 function setProfileWorkAuthorization(value) {
   const authorization = String(value || "").trim();
@@ -24,7 +33,7 @@ function setProfileWorkAuthorization(value) {
 function syncProfileWorkAuthorizationOtherField() {
   const isOther = elements.profileWorkAuthorization.value === "Other";
   elements.profileWorkAuthorizationOtherField.hidden = !isOther;
-  elements.profileWorkAuthorizationOther.disabled = !isOther || !state.profileEditing;
+  elements.profileWorkAuthorizationOther.disabled = !isOther || !state.profileEditing || profileSaving;
   elements.profileWorkAuthorizationOther.required = isOther;
 }
 
@@ -59,7 +68,7 @@ function setProfileEditing(editing) {
   elements.editProfileButton.textContent = state.profileEditing ? "Editing" : "Edit profile";
   elements.profileForm.querySelectorAll("input, select, textarea").forEach((control) => {
     if (control.closest(".eligibility-profile-section, .profile-policy-card")) return;
-    control.disabled = !state.profileEditing;
+    control.disabled = !state.profileEditing || profileSaving;
   });
   elements.cancelProfileButton.hidden = !state.profileEditing;
   elements.saveProfileButton.hidden = !state.profileEditing;
@@ -239,9 +248,11 @@ export async function ensureVaultSetup() {
           // Custom skills arrived with the file; the cached registry is stale.
           if (exportFile) await loadSkillsRegistry({ keepMessage: true });
           document.querySelector("#vault-setup-next").hidden = !createdNew;
-          elements.profileMessage.textContent = createdNew ? "Profile created. Add your details when you are ready; unknown facts stay unconfirmed."
-            : exportFile ? "Career Vault imported with your custom skills. Review your profile, then delete the export file: it is not encrypted."
-              : "Career Vault imported. Review your profile before using it.";
+          if (!state.profileEditing && !elements.profileMessage.textContent) {
+            elements.profileMessage.textContent = createdNew ? "Profile created. Add your details when you are ready; unknown facts stay unconfirmed."
+              : exportFile ? "Career Vault imported with your custom skills. Review your profile, then delete the export file: it is not encrypted."
+                : "Career Vault imported. Review your profile before using it.";
+          }
         }
       } catch (error) {
         const exportFile = vaultSetupImport.request?.contract_version === 3 || !newProfile && bundleEnabled && bundleInput.files.length > 0;
@@ -287,6 +298,7 @@ export async function ensureVaultSetup() {
     if (setup.state === "configured") {
       profileHeader.hidden = false;
       panel.hidden = true; elements.profileEditorShell.hidden = false; elements.editProfileButton.hidden = false;
+      elements.editProfileButton.disabled = state.profileEditing || !state.profileRecord;
       return true;
     }
     if (!["not_configured", "incomplete"].includes(setup.state)) throw new Error("Unexpected Vault setup state.");
@@ -302,8 +314,20 @@ export async function ensureVaultSetup() {
   return false;
 }
 
-export async function loadVaultProfile({ keepMessage = false, refresh = false } = {}) {
+export async function loadProfileEditor({ refresh = false } = {}) {
+  // All three sections share Edit profile. Keep their form values and original
+  // revisions together until Save or Cancel, including while another view is open.
+  if (state.profileEditing) return;
+  await Promise.all([
+    loadVaultProfile({ refresh: refresh || Boolean(state.profileRecord) }),
+    loadEligibilityProfile(),
+    loadHardBlockerPolicy(),
+  ]);
+}
+
+async function loadVaultProfile({ keepMessage = false, refresh = false } = {}) {
   const payload = (await getVaultSnapshot({ refresh })).profile;
+  if (state.profileEditing) return;
   state.profileRecord = payload.record || {};
   state.profileRevision = payload.revision;
   populateProfileForm(state.profileRecord);
@@ -349,6 +373,7 @@ function populateEligibilityProfile(snapshot) {
 }
 
 function renderEligibilityProfile() {
+  updateProfileCancelButton();
   const busy = state.eligibilityProfileLoading || state.eligibilityProfileSaving || !state.profileEditing;
   // Empty read-only facts must not look like the example visa in an input hint.
   elements.eligibilityCurrentStatus.placeholder = state.profileEditing ? "For example, F-1 OPT" : "Not confirmed";
@@ -370,11 +395,13 @@ function renderEligibilityProfile() {
   syncReadonlyValueTitles();
 }
 
-export async function loadEligibilityProfile({ keepMessage = false } = {}) {
+async function loadEligibilityProfile({ keepMessage = false } = {}) {
   state.eligibilityProfileLoading = true;
   renderEligibilityProfile();
   try {
-    state.eligibilityProfile = await api.getVaultEditor("eligibility");
+    const snapshot = await api.getVaultEditor("eligibility");
+    if (state.eligibilityProfileDirty || state.eligibilityProfileSaving) return;
+    state.eligibilityProfile = snapshot;
     populateEligibilityProfile(state.eligibilityProfile);
     if (!keepMessage) {
       elements.eligibilityProfileMessage.className = "form-message";
@@ -451,6 +478,7 @@ function populateHardBlockerPolicy(snapshot) {
 }
 
 function renderHardBlockerPolicy() {
+  updateProfileCancelButton();
   const busy = state.hardBlockerPolicyLoading || state.hardBlockerPolicySaving || !state.profileEditing;
   [
     elements.hardBlockerWorkAuthorization,
@@ -463,11 +491,13 @@ function renderHardBlockerPolicy() {
     : "Save policy";
 }
 
-export async function loadHardBlockerPolicy({ keepMessage = false } = {}) {
+async function loadHardBlockerPolicy({ keepMessage = false } = {}) {
   state.hardBlockerPolicyLoading = true;
   renderHardBlockerPolicy();
   try {
-    state.hardBlockerPolicy = await api.getHardBlockerPolicy();
+    const snapshot = await api.getHardBlockerPolicy();
+    if (state.hardBlockerPolicyDirty || state.hardBlockerPolicySaving) return;
+    state.hardBlockerPolicy = snapshot;
     populateHardBlockerPolicy(state.hardBlockerPolicy);
     if (!keepMessage) {
       elements.hardBlockerPolicyMessage.className = "form-message profile-policy-message";
@@ -522,12 +552,22 @@ async function saveHardBlockerPolicy() {
 }
 
 async function cancelProfileEdit() {
-  if (!state.profileFormDirty) {
+  if (!hasUnsavedProfileChanges()) {
     setProfileEditing(false);
     elements.profileMessage.textContent = "";
     return;
   }
   if (!window.confirm("Discard unsaved profile changes?")) return;
+  populateProfileForm(state.profileRecord);
+  if (state.eligibilityProfileDirty) {
+    populateEligibilityProfile(state.eligibilityProfile);
+    elements.eligibilityProfileMessage.textContent = "";
+  }
+  if (state.hardBlockerPolicyDirty) {
+    populateHardBlockerPolicy(state.hardBlockerPolicy);
+    elements.hardBlockerPolicyMessage.textContent = "";
+  }
+  setProfileEditing(false);
   try {
     await loadVaultProfile({ keepMessage: true, refresh: true });
     elements.profileMessage.className = "form-message";
@@ -540,6 +580,7 @@ async function cancelProfileEdit() {
 
 async function saveVaultProfile(event) {
   event.preventDefault();
+  if (profileSaving) return;
   const record = {
     name: elements.profileName.value,
     given_name: elements.profileGivenName.value,
@@ -564,6 +605,8 @@ async function saveVaultProfile(event) {
     website: elements.profileWebsite.value,
     role_targets: vaultLines(elements.profileRoleTargets.value, true),
   };
+  profileSaving = true;
+  setProfileEditing(true);
   elements.saveProfileButton.disabled = true;
   elements.saveProfileButton.textContent = "Saving...";
   elements.profileMessage.className = "form-message";
@@ -577,12 +620,14 @@ async function saveVaultProfile(event) {
     state.profileRecord = result.record;
     state.profileRevision = result.revision;
     populateProfileForm(result.record);
-    setProfileEditing(false);
+    setProfileEditing(hasUnsavedProfileChanges());
     elements.profileMessage.textContent = "Profile saved.";
   } catch (error) {
     elements.profileMessage.className = "form-message error";
     elements.profileMessage.textContent = formatRequestError(error);
   } finally {
+    profileSaving = false;
+    setProfileEditing(state.profileEditing);
     elements.saveProfileButton.disabled = false;
     elements.saveProfileButton.textContent = "Save profile";
     await pollLogs();

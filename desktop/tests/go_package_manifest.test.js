@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -17,6 +18,7 @@ const {
   writeGoSidecarManifest,
 } = require("../src/package_manifest");
 const { validateSidecarDeployment, AppPathError } = require("../src/app_paths");
+const { verifyPackageSource } = require("../scripts/verify-package-source.cjs");
 
 function temporaryDirectory(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "career-hub-go-package-"));
@@ -107,6 +109,34 @@ function runtime(value) {
     manifestSha256Path: path.join(value.artifactRoot, "sidecar-manifest.sha256"),
   }, { appVersion: "1.2.3", platform: "win32", goPreview: true });
 }
+
+test("only a feed-free local Dev package accepts a matching dirty build", (t) => {
+  const { projectRoot, artifactRoot } = fixture(t);
+  const git = (...args) => execFileSync("git", [
+    "-c", "core.hooksPath=disabled-hooks", "-c", "core.autocrlf=false", "-c", "commit.gpgSign=false",
+    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args,
+  ], { cwd: projectRoot, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "Fixture");
+  const head = git("rev-parse", "HEAD");
+  const options = { projectRoot, artifactRoot, appVersion: "1.2.3", platform: "win32",
+    channel: "dev", updateFeedUrl: null, sidecarRuntime: "go", localBuild: true };
+  rewriteManifest(artifactRoot, (manifest) => { manifest.source_commit = head; });
+  verifyPackageSource({ ...options, channel: "stable", localBuild: false });
+  write(projectRoot, "work-in-progress.txt", "fixture");
+  assert.throws(() => verifyPackageSource(options), /Rebuild the sidecar/);
+  rewriteManifest(artifactRoot, (manifest) => { manifest.source_tree_dirty = true; });
+  verifyPackageSource(options);
+  for (const changes of [{ channel: "stable" }, { updateFeedUrl: "https://example.invalid/feed" },
+    { sidecarRuntime: "go-preview" }]) {
+    assert.throws(() => verifyPackageSource({ ...options, ...changes }), /updates disabled/);
+  }
+  assert.throws(() => verifyPackageSource({ ...options, localBuild: false }), /clean source checkout/);
+  fs.unlinkSync(path.join(projectRoot, "work-in-progress.txt"));
+  assert.throws(() => verifyPackageSource({ ...options, localBuild: false }),
+    (error) => error.code === "GO_SIDECAR_DIRTY_ARTIFACT_FORBIDDEN");
+});
 
 test("Go runtime verifies the agent before exposing its packaged path", (t) => {
   const value = fixture(t);

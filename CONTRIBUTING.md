@@ -59,11 +59,11 @@ rather than `app.js`, and prefer the standard library over new dependencies.
 
 ## Pull requests
 
-Maintainers and agents working on their behalf do routine work in the
-development repository. This public repository receives completed, tested
-release candidates. Open a public promotion PR, push a branch or tag, or
-publish a release only when the owner explicitly requests that operation for
-the candidate.
+`prplkane/career-hub` is the source repository for features, fixes and
+dependency updates. Develop and test locally. You can build an installer from
+uncommitted edits with `npm run build:local`. Open a PR here when the change
+is ready for review. A merge updates the source. Publishing an installer to
+existing users requires a separate release tag.
 
 - Keep each PR to one reviewable change, with tests for behavior changes and
   docs updated in the same PR.
@@ -77,8 +77,8 @@ the candidate.
 
 ## Dependencies
 
-Maintainers group dependency updates in development and include the tested
-versions in an approved public snapshot.
+Dependabot opens grouped dependency PRs here. Review and test each update
+on its own merits.
 Versions that repository checks pin exactly — Electron, Forge, the installer
 packages and `modernc.org/libc` — are upgraded by hand together
 with their qualification steps. Explain any new dependency in the PR.

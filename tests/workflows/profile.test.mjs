@@ -162,6 +162,85 @@ test("Profile: save survives reload and cancel discards later edits", { timeout:
     });
   }));
 
+test("Profile: sidebar and history retain drafts until each section is saved", { timeout: 45_000 }, (t) =>
+  withWorkflow(t, build, browser, async (flow) => {
+    await setupProfile(flow);
+    const { page, home, step } = flow;
+    const name = page.locator("#profile-name");
+    const eligibility = page.locator("#eligibility-current-status");
+    const policy = page.locator("#hard-blocker-clearance");
+    const original = await profileBytes(home);
+    await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+    const originalPolicy = await policy.isChecked();
+    await name.fill("Synthetic Navigation Draft");
+    await eligibility.fill("Synthetic eligibility draft");
+    await policy.setChecked(!originalPolicy);
+    await step("return through the sidebar and through browser history", async () => {
+      await page.getByRole("button", { name: "Experience", exact: true }).click();
+      await page.locator("#view-vault.active").waitFor();
+      await page.getByRole("button", { name: "Profile", exact: true }).click();
+      await page.locator("#view-profile.active").waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.equal(await name.inputValue(), "Synthetic Navigation Draft");
+      await page.goBack();
+      await page.locator("#view-vault.active").waitFor();
+      await page.goForward();
+      await page.locator("#view-profile.active").waitFor();
+      await page.waitForLoadState("networkidle");
+      assert.equal(await name.inputValue(), "Synthetic Navigation Draft");
+      assert.equal(await name.isEditable(), true);
+      assert.equal(await eligibility.inputValue(), "Synthetic eligibility draft");
+      assert.equal(await policy.isChecked(), !originalPolicy);
+      assert.equal(await profileBytes(home), original);
+    });
+    await step("refresh offers to keep the three unsaved sections", async () => {
+      const stayed = page.waitForEvent("dialog").then(async (dialog) => {
+        assert.equal(dialog.type(), "beforeunload");
+        await dialog.dismiss();
+      });
+      await page.evaluate(() => setTimeout(() => location.reload(), 0));
+      await stayed;
+      assert.equal(await name.inputValue(), "Synthetic Navigation Draft");
+    });
+    await step("save each section independently and reopen the saved values", async () => {
+      assert.equal((await save(page)).status(), 200);
+      await page.locator("#profile-message").filter({ hasText: "Profile saved." }).waitFor();
+      assert.equal(await eligibility.isEditable(), true);
+      await page.locator("#save-eligibility-profile-button").click();
+      await page.locator("#eligibility-profile-message").filter({ hasText: "Eligibility facts saved." }).waitFor();
+      await page.locator("#save-hard-blocker-policy-button").click();
+      await page.locator("#hard-blocker-policy-message").filter({ hasText: "Policy saved." }).waitFor();
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector("#profile-name").value === "Synthetic Navigation Draft");
+      await page.waitForFunction(() => document.querySelector("#eligibility-current-status").value === "Synthetic eligibility draft");
+      await page.waitForFunction((expected) => document.querySelector("#hard-blocker-clearance").checked === expected, !originalPolicy);
+      assert.equal(await eligibility.inputValue(), "Synthetic eligibility draft");
+      assert.equal(await policy.isChecked(), !originalPolicy);
+      assert.match(await profileBytes(home), /Synthetic Navigation Draft/);
+    });
+  }));
+
+test("Profile: Cancel confirms and restores eligibility and policy drafts without a personal edit", { timeout: 45_000 }, (t) =>
+  withWorkflow(t, build, browser, async (flow) => {
+    await setupProfile(flow);
+    const { page } = flow;
+    await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+    const status = page.locator("#eligibility-current-status");
+    const policy = page.locator("#hard-blocker-clearance");
+    const initialStatus = await status.inputValue();
+    const initialPolicy = await policy.isChecked();
+    await status.fill("Synthetic unsaved status");
+    await policy.setChecked(!initialPolicy);
+    for (const discard of [false, true]) {
+      const answer = page.waitForEvent("dialog").then((dialog) => discard ? dialog.accept() : dialog.dismiss());
+      await Promise.all([answer, page.locator("#cancel-profile-button").click()]);
+      if (!discard) assert.equal(await status.inputValue(), "Synthetic unsaved status");
+    }
+    await page.locator("#cancel-profile-button").waitFor({ state: "hidden" });
+    assert.equal(await status.inputValue(), initialStatus);
+    assert.equal(await policy.isChecked(), initialPolicy);
+  }));
+
 test("Profile: suggested name parts can be corrected and stay confirmed after reload", { timeout: 45_000 }, (t) =>
   withWorkflow(t, build, browser, async (flow) => {
     await setupProfile(flow, "Rowan Example");
@@ -212,8 +291,14 @@ test("Profile: empty required name is rejected without a write", { timeout: 45_0
 
 test("Profile: failed save keeps input and permits explicit retry", { timeout: 45_000 }, (t) =>
   withWorkflow(t, build, browser, async (flow) => {
-    await setupProfile(flow);
     const { page, step, home } = flow;
+    const documents = Promise.withResolvers();
+    t.after(() => documents.resolve());
+    await page.route("**/api/documents?include_archived=true", async (request) => {
+      await documents.promise;
+      await request.continue();
+    });
+    await setupProfile(flow);
     const route = "**/api/vault/profile";
     let failedWrites = 0;
     await page.route(route, (request) => {
@@ -229,6 +314,9 @@ test("Profile: failed save keeps input and permits explicit retry", { timeout: 4
       await page.locator("#profile-form").getByLabel("Name", { exact: true }).fill("Synthetic Retry Candidate");
       assert.equal((await save(page)).status(), 500);
       await page.locator("#profile-message").filter({ hasText: "SYNTHETIC_SAVE_FAILED" }).waitFor();
+      documents.resolve();
+      await page.locator("#vault-setup-next").waitFor({ state: "visible" });
+      assert.match(await page.locator("#profile-message").textContent(), /SYNTHETIC_SAVE_FAILED/);
       assert.equal(await page.locator("#profile-name").inputValue(), "Synthetic Retry Candidate");
       assert.equal(await page.getByRole("button", { name: "Save profile", exact: true }).isEnabled(), true);
       assert.equal(await profileBytes(home), before);

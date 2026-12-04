@@ -175,11 +175,11 @@ jobs:
         run: npm run smoke:native-desktop
 
       - name: Install Chromium for browser workflows
-        if: github.event.repository.private && needs.privacy.outputs.workflows == 'true'
+        if: needs.privacy.outputs.workflows == 'true'
         run: npx playwright install --only-shell chromium
 
       - name: Exercise user workflows against the fresh sidecar
-        if: github.event.repository.private && needs.privacy.outputs.workflows == 'true'
+        if: needs.privacy.outputs.workflows == 'true'
         timeout-minutes: 3
         env:
           CAREER_HUB_SIDECAR_BINARY: packaging/dist/go-onedir/career-hub-sidecar/career-hub-sidecar.exe

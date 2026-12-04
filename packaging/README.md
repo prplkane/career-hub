@@ -4,6 +4,12 @@ The selected runtime is Go 1.27.4, Windows x64, packaged beside Electron 44.9.1.
 Use Node 24.19.0 and the committed npm lockfiles. No Python runtime or PyInstaller
 artifact is selected by the desktop launcher or package scripts.
 
+After installing the desktop dependencies, run `npm run build:local` from the
+repository root. It rebuilds the native backend and creates a Dev installer
+in `desktop/out/local/make/squirrel.windows/x64/` with automatic updates
+disabled. The included manifest records whether the working tree had edits.
+For a clean, revision-bound package, use the two commands below.
+
 ```powershell
 npm --prefix desktop run build:go-sidecar
 npm --prefix desktop run make:windows:dev

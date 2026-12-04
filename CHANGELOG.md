@@ -10,6 +10,21 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- On Windows, `npm run build:local` creates a Dev installer from uncommitted
+  working files. The installer keeps updates disabled and uses the Dev Data Home.
+- Choosing another resume while an upload finishes keeps the new file's format notice.
+- When first-run setup finishes in the background, Profile keeps the result of a save already attempted.
+
+## [0.3.5] - 2026-11-24
+
+### Fixed
+
+- Profile keeps unsaved personal details, eligibility facts and policy changes
+  when you leave and return. Each section can be saved independently.
+- Settings shows the actual desktop Vault export outcome and the chosen
+  filename after a successful save. A canceled or interrupted download can
+  be retried from the same screen.
+
 ## [0.3.4] - 2026-11-24
 
 ### Security

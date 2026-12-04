@@ -38,7 +38,7 @@ function successfulRestore() {
     receiptPublication: "published", receiptTemporaryCleanupConfirmed: true, journalRemoval: "removed" });
 }
 
-async function harness({ capable = true, platform = "win32", restoreRecovery = false, restoreCapable = false, dialogMode = "valid", agent = false, goPreview = true, extensionStore = null, uiStore = null } = {}) {
+async function harness({ capable = true, platform = "win32", restoreRecovery = false, restoreCapable = false, dialogMode = "valid", agent = false, goPreview = true, extensionStore = null, uiStore = null, confirmUnload } = {}) {
   const handlers = new Map();
   const app = Object.assign(new EventEmitter(), {
     isPackaged: false, enableSandbox() {}, setName() {}, setAppUserModelId() {}, setPath() {},
@@ -127,8 +127,8 @@ async function harness({ capable = true, platform = "win32", restoreRecovery = f
       copies.push(text);
     } }, ipcMain: { handle: (key, fn) => handlers.set(key, fn), on: (key, fn) => handlers.set(key, fn) },
       autoUpdater: { quitAndInstall() {} }, protocol: { registerSchemesAsPrivileged() {}, handle() {} },
-      Menu: { setApplicationMenu() {} }, session: { defaultSession: { setPermissionCheckHandler() {}, setPermissionRequestHandler() {} } },
-      dialog: { showErrorBox() { throw new Error("Unexpected host error"); }, showOpenDialog(_window, options) {
+      Menu: { setApplicationMenu() {} }, session: { defaultSession: { on() {}, setPermissionCheckHandler() {}, setPermissionRequestHandler() {} } },
+      dialog: { showMessageBoxSync: confirmUnload, showErrorBox() { throw new Error("Unexpected host error"); }, showOpenDialog(_window, options) {
         dialogCalls++;
         assert.equal(options.defaultPath, path.join(dataRoot, "backups"));
         const result = { canceled: dialogMode === "cancel", filePaths: [path.join(dataRoot, dialogMode === "outside" ? "jobs" : "backups", "input.zip")] };
@@ -165,6 +165,25 @@ async function harness({ capable = true, platform = "win32", restoreRecovery = f
     failVerification: () => { verifyFailure = true; }, installCount: () => installCalls, installPolicy: () => updaterOptions.onInstall(),
     dialogCount: () => dialogCalls, finishDialog: () => finishDialog() };
 }
+
+test("a desktop close or reload keeps unsaved changes unless the user chooses discard", async () => {
+  let choice = 0;
+  const h = await harness({ confirmUnload: (window, options) => {
+    assert.equal(window, h.window);
+    assert.equal(options.defaultId, 0);
+    assert.equal(options.cancelId, 0);
+    assert.equal(options.buttons[0], "Продолжить редактирование");
+    return choice;
+  } });
+  h.app.getPreferredSystemLanguages = () => ["ru-RU"];
+  let allowed = false;
+  const event = { preventDefault() { allowed = true; } };
+  h.window.webContents.emit("will-prevent-unload", event);
+  assert.equal(allowed, false);
+  choice = 1;
+  h.window.webContents.emit("will-prevent-unload", event);
+  assert.equal(allowed, true);
+});
 
 test("agent connection is read-only, first-party only and revalidates the startup package", async () => {
   const h = await harness({ agent: true });
