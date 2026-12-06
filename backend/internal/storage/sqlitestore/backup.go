@@ -27,13 +27,27 @@ func (e *BackupError) Unwrap() error { return e.cause }
 // page batches, never by abandoning a goroutine with live native resources.
 // Failure can leave an incomplete destination; do not publish recovery metadata.
 func BackupIntoEmpty(ctx context.Context, source *sql.Conn, destination string) error {
+	return backupIntoEmpty(ctx, source, destination, nil)
+}
+
+// BackupIntoEmptyEncrypted is BackupIntoEmpty with a destination encrypted
+// under key. The source may be plain or encrypted; the copy is never written
+// as plaintext. Copying a plain database this way encrypts it.
+func BackupIntoEmptyEncrypted(ctx context.Context, source *sql.Conn, destination string, key *DatabaseKey) error {
+	if !key.registered() {
+		return &BackupError{Stage: "key"}
+	}
+	return backupIntoEmpty(ctx, source, destination, key)
+}
+
+func backupIntoEmpty(ctx context.Context, source *sql.Conn, destination string, key *DatabaseKey) error {
 	if ctx == nil || source == nil {
 		return &BackupError{Stage: "precondition"}
 	}
 	if err := ctx.Err(); err != nil {
 		return &BackupError{Stage: "canceled", cause: err}
 	}
-	dsn, err := readWriteURI(destination, true)
+	dsn, err := readWriteURI(destination, true, key)
 	if err != nil {
 		return &BackupError{Stage: "destination", cause: err}
 	}
@@ -98,11 +112,11 @@ func BackupIntoEmpty(ctx context.Context, source *sql.Conn, destination string) 
 	// destination's mode only before copying is insufficient. Reopen the copied
 	// image, explicitly convert it to DELETE, then close every handle so a ready
 	// recovery image is standalone and does not depend on separate WAL/SHM files.
-	return makeStandalone(ctx, destination)
+	return makeStandalone(ctx, destination, key)
 }
 
-func makeStandalone(ctx context.Context, path string) (result error) {
-	db, err := OpenReadWriteExisting(ctx, path)
+func makeStandalone(ctx context.Context, path string, key *DatabaseKey) (result error) {
+	db, err := openReadWriteExisting(ctx, path, key)
 	if err != nil {
 		return &BackupError{Stage: "standalone-open", cause: err}
 	}

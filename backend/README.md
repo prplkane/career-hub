@@ -53,7 +53,7 @@ comment (`go doc ./internal/<directory>/<package>`).
 | Directory | Packages |
 | --- | --- |
 | `sidecar/` | `startup`, `runtime`, `protocol`, `httpapi`, `readonly`, `assessment`, `maintenance` |
-| `storage/` | `datahome` (with `datahome/privacy`), `runtimepaths`, `sqlitestore`, `operationgate`, `homebackup`, `documentmigration`, `documents` (with `envelope`, `keys`, `ledger`, `legacydpapi`), `secretstore` |
+| `storage/` | `datahome` (with `datahome/privacy`), `runtimepaths`, `sqlitestore`, `operationgate`, `homebackup`, `documentmigration`, `documents` (with `envelope`, `keys`, `ledger`, `legacydpapi`), `secretstore`, `vaultkey` |
 | `vault/` | `vaultread`, `vaultwrite`, `vaultsetup`, `calendarinput`, `eligibilityfacts` |
 | `skills/` | `catalog`, `matching`, `resolver`, `cataloginput`, `catalogstore`, `catalogtransaction`, `catalogwrite`, `competencyexplorer`, `demandgaps` |
 | `intake/` | `intakeextract`, `intakeread`, `intakereview`, `intakeview`, `sourceupload`, `resumelibrary`, `resumeplan` |

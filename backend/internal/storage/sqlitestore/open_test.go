@@ -46,7 +46,7 @@ func createFixture(t *testing.T, path string) {
 func TestLocalURIIsEscapedAndCannotInjectOptions(t *testing.T) {
 	for _, name := range []string{"Données %?#.sqlite", "literal%2f.sqlite"} {
 		path := ownedPath(t, name)
-		dsn, err := readOnlyURI(path)
+		dsn, err := readOnlyURI(path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,13 +70,13 @@ func TestLocalURIIsEscapedAndCannotInjectOptions(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"", ".", "relative.sqlite", "file:///injected.sqlite", "//server/share/file", `\\server\share\file`, `\\?\C:\file`, `\\.\pipe\file`, ownedPath(t, "nul") + "\x00", ownedPath(t, "utf8") + "\xff"} {
-		if _, err := readOnlyURI(path); !errors.Is(err, ErrInvalidPath) {
+		if _, err := readOnlyURI(path, nil); !errors.Is(err, ErrInvalidPath) {
 			t.Errorf("nonlocal/invalid syntax accepted")
 		}
 	}
 	if runtime.GOOS == "windows" {
 		for _, path := range []string{`C:relative`, `\rooted`, `/rooted`, `C:\safe\CON.db`, `C:\safe\aux .db`, `C:\safe\COM¹`, `C:\safe\db:stream`} {
-			if _, err := readOnlyURI(path); !errors.Is(err, ErrInvalidPath) {
+			if _, err := readOnlyURI(path, nil); !errors.Is(err, ErrInvalidPath) {
 				t.Error("drive-relative/rooted path accepted")
 			}
 		}
