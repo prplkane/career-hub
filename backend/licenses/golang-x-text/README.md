@@ -1,8 +1,10 @@
 # golang.org/x/text notices and pin
 
-Dependency: `golang.org/x/text v0.42.0`, BSD-3-Clause with the upstream additional
-patent grant. `LICENSE` and `PATENTS` are copied from the checksum-verified module
-(Git may normalize line endings). Preserve both in any future binary packaging.
+Dependency: `golang.org/x/text v0.44.0` (first reviewed at v0.42.0),
+BSD-3-Clause with the upstream additional patent grant. `LICENSE` and `PATENTS`
+are copied from the checksum-verified module (Git may normalize line endings). Preserve both in any future binary packaging.
+
+The upstream details below record the originally reviewed v0.42.0 pin.
 
 Upstream: <https://go.googlesource.com/text/+/refs/tags/v0.42.0>.
 Commit: `fafe4a06967e06550e69ee42787d9902845d2a3f`.
@@ -32,6 +34,10 @@ The official module vulnerability index reviewed on 2026-09-08 lists older
 issues fixed in v0.3.3, v0.3.7, v0.3.8 and v0.39.0; it lists no later applicable
 advisory at this checkpoint. This is not a vulnerability-free guarantee; repeat
 the release vulnerability gate when actually packaging or upgrading.
+
+v0.44.0 is the minimum version required by `github.com/ncruces/go-sqlite3
+v0.38.2`, the SQLite driver. `LICENSE` and `PATENTS` are byte-identical to the
+retained copies. The runtimepaths Unicode15 refusal tests pass on it.
 
 Do not downgrade to retain old tables. On Go1.27 this version uses Unicode17;
 the adapter retains a small, independently reproduced Unicode15 compatibility

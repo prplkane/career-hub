@@ -15,7 +15,7 @@ import (
 
 	// Registers the "sqlite" driver opened below; this test must not rely on
 	// another test file importing sqlitestore for that side effect.
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 func TestStoredJSONScalarAndGrammarBoundaries(t *testing.T) {
@@ -175,7 +175,7 @@ func TestInvalidRequestsBeforeDatabaseAndResultBounds(t *testing.T) {
 }
 
 func TestBoundedDatabaseScanAndCleanup(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

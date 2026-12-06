@@ -6,8 +6,8 @@
 # qualification step; Dependabot alerts still report their advisories.
 # - desktop: Electron, Forge, the Squirrel installer packages and the reviewed
 #   extract-zip alias (desktop/scripts/check-foundation.cjs)
-# - backend: modernc.org/sqlite and modernc.org/libc, which move together; the
-#   SQLite version is pinned by TestNativeBuildFingerprint
+# - backend: github.com/ncruces/go-sqlite3 and its go-sqlite3-wasm SQLite build,
+#   which move together; the SQLite version is pinned by TestNativeBuildFingerprint
 #
 # The cooldown waits a week after a release before proposing it, so a
 # compromised or yanked release is usually caught before it reaches a PR.
@@ -23,8 +23,8 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     ignore:
-      - dependency-name: modernc.org/sqlite
-      - dependency-name: modernc.org/libc
+      - dependency-name: github.com/ncruces/go-sqlite3
+      - dependency-name: github.com/ncruces/go-sqlite3-wasm/v6
     groups:
       go-minor-and-patch:
         patterns: ["*"]

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	"modernc.org/sqlite"
+	ncdriver "github.com/ncruces/go-sqlite3/driver"
 )
 
 const MaxBackupBytes int64 = 512 << 20
@@ -54,45 +54,36 @@ func BackupIntoEmpty(ctx context.Context, source *sql.Conn, destination string) 
 		return &BackupError{Stage: "limit"}
 	}
 	err = source.Raw(func(raw any) (result error) {
-		backuper, ok := raw.(interface {
-			NewBackup(string) (*sqlite.Backup, error)
-		})
+		backuper, ok := raw.(ncdriver.Conn)
 		if !ok {
 			return &BackupError{Stage: "driver"}
 		}
 		if err := ctx.Err(); err != nil {
 			return &BackupError{Stage: "canceled", cause: err}
 		}
-		copy, err := backuper.NewBackup(dsn)
+		copy, err := backuper.Raw().BackupInit("main", dsn)
 		if err != nil {
 			return &BackupError{Stage: "open", cause: err}
 		}
 		defer func() {
-			// Commit finishes the backup handle even after failure/incomplete
-			// stepping (SQLite rolls back an incomplete copy). Unlike Finish,
-			// the successful path returns the destination for checked Close.
-			destination, finishErr := copy.Commit()
-			if finishErr != nil {
+			// Close finishes the backup handle (SQLite rolls back an
+			// incomplete copy) and closes the destination connection it opened.
+			if finishErr := copy.Close(); finishErr != nil {
 				result = &BackupError{Stage: "finish", cause: errors.Join(result, finishErr)}
-			}
-			if destination != nil {
-				if closeErr := destination.Close(); closeErr != nil {
-					result = &BackupError{Stage: "close", cause: errors.Join(result, closeErr)}
-				}
 			}
 		}()
 		for {
 			if err := ctx.Err(); err != nil {
 				return &BackupError{Stage: "canceled", cause: err}
 			}
-			more, err := copy.Step(128)
+			done, err := copy.Step(128)
 			if err != nil {
 				return &BackupError{Stage: "step", cause: err}
 			}
 			if int64(copy.PageCount()) > MaxBackupBytes/pageSize {
 				return &BackupError{Stage: "limit"}
 			}
-			if !more {
+			if done {
 				if err := ctx.Err(); err != nil {
 					return &BackupError{Stage: "canceled", cause: err}
 				}

@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"careerhub.local/backend/internal/jobs/jobevaluation"
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 func TestQualifiedHitSkipsEvaluatorAndPreservesReviewHistory(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open("sqlite3", "file::memory:?_timefmt=sqlite")
 	if err != nil {
 		t.Fatal(err)
 	}

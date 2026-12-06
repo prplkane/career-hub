@@ -52,7 +52,7 @@ func TestAttachmentRealHTTPRegisteredAndLegacy(t *testing.T) {
 
 func seedAttachmentFixture(t *testing.T, data string) {
 	t.Helper()
-	db, e := sql.Open("sqlite", filepath.Join(data, "applications", "career_hub.sqlite3"))
+	db, e := sql.Open("sqlite3", filepath.Join(data, "applications", "career_hub.sqlite3"))
 	if e != nil {
 		t.Fatal(e)
 	}

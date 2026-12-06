@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 const OpenTimeout = 5 * time.Second
@@ -46,9 +46,12 @@ func readOnlyURI(path string) (string, error) {
 				return "", ErrInvalidPath
 			}
 		}
-		name = "/" + name // file:///C:/...; never an authority named C:.
+		// The ncruces Windows VFS rejects file:///C:/..., so Windows uses
+		// the authority-less file:C:/... form, escaped as path data.
+		query := driverQuery(url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)", "query_only(1)"}})
+		return (&url.URL{Scheme: "file", Opaque: (&url.URL{Path: name}).EscapedPath(), RawQuery: query.Encode()}).String(), nil
 	}
-	query := url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)", "query_only(1)"}}
+	query := driverQuery(url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)", "query_only(1)"}})
 	return (&url.URL{Scheme: "file", Path: name, RawQuery: query.Encode()}).String(), nil
 }
 
@@ -108,11 +111,13 @@ func readWriteURI(path string, backup bool) (string, error) {
 	if err != nil {
 		return "", ErrInvalidPath
 	}
-	pragmas := []string{"busy_timeout(5000)", "foreign_keys(1)", "synchronous(FULL)", "temp_store(MEMORY)"}
+	// The driver's SQLite build turns recursive triggers on by default; the
+	// schema and its triggers were written for SQLite's standard default (off).
+	pragmas := []string{"busy_timeout(5000)", "foreign_keys(1)", "recursive_triggers(0)", "synchronous(FULL)", "temp_store(MEMORY)"}
 	if backup {
 		pragmas = append(pragmas, "journal_mode(DELETE)")
 	}
-	u.RawQuery = url.Values{"mode": {"rw"}, "_pragma": pragmas, "_txlock": {"immediate"}}.Encode()
+	u.RawQuery = driverQuery(url.Values{"mode": {"rw"}, "_pragma": pragmas, "_txlock": {"immediate"}}).Encode()
 	return u.String(), nil
 }
 
@@ -122,7 +127,7 @@ func openURI(ctx context.Context, dsn string) (*sql.DB, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, &openError{err}
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, &openError{err}
 	}

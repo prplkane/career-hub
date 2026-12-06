@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"careerhub.local/backend/internal/applications"
 	"careerhub.local/backend/internal/storage/runtimepaths"
+	"careerhub.local/backend/internal/storage/sqlitestore"
 )
 
 type Entropy interface{ ID() (string, error) }
@@ -241,8 +241,7 @@ func (e *engine) one(query string, args ...any) ([]any, *Error) {
 }
 func (e *engine) exec(query string, args ...any) *Error {
 	if _, err := e.tx.ExecContext(e.ctx, query, args...); err != nil {
-		var code interface{ Code() int }
-		if errors.As(err, &code) && code.Code()&255 == 19 {
+		if code, ok := sqlitestore.PrimaryCode(err); ok && code == 19 {
 			return &Error{Stage: "database", Code: "RESUME_LIBRARY_CONSTRAINT", SourceClass: "IntegrityError"}
 		}
 		return unsupported("DATABASE_WRITE_FAILED")

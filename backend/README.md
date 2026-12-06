@@ -15,8 +15,8 @@ over the loopback HTTP API (`internal/sidecar/httpapi`).
 ## Toolchain and checks
 
 Use Go 1.27.4 with `GOTOOLCHAIN=local` for controlled offline builds. The build
-is CGO-free (`CGO_ENABLED=0`); SQLite is the pure-Go `modernc.org/sqlite`.
-Windows x64 is the qualified target, and native builds and tests are required
+is CGO-free (`CGO_ENABLED=0`); SQLite is `github.com/ncruces/go-sqlite3`, a Go
+translation of SQLite. Windows x64 is the qualified target, and native builds and tests are required
 even when cross-compilation succeeds.
 
 ```text

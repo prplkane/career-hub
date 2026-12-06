@@ -159,9 +159,6 @@ PATH_ALLOWED_EMAIL_ADDRESSES = {
     # Preserve upstream copyright notices without admitting these addresses in
     # arbitrary product data or documents.
     "backend/internal/materials/materialrender/assets/LICENSE.pkg-errors": frozenset({"dave" + "@cheney.net"}),
-    "backend/licenses/sqlite-pilot/go-humanize/LICENSE": frozenset({"dustin" + "@spy.net"}),
-    "backend/licenses/sqlite-pilot/go-isatty/LICENSE": frozenset({"mattn.jp" + "@gmail.com"}),
-    "backend/licenses/sqlite-pilot/modernc-memory/LICENSE-MMAP-GO": frozenset({"edsrzf" + "@gmail.com"}),
     # Provider positive/negative hostname cases are deliberately literal.
     "tests/fixtures/migration_email_sender_suggestion_cases.json": frozenset({
         "noreply" + "@alerts.jobs2web.com", "updates" + "@jobs2web.com.evil",

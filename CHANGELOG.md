@@ -14,6 +14,8 @@ change is called out under **Changed** with its migration path.
   working files. The installer keeps updates disabled and uses the Dev Data Home.
 - Choosing another resume while an upload finishes keeps the new file's format notice.
 - When first-run setup finishes in the background, Profile keeps the result of a save already attempted.
+- The backend uses the `github.com/ncruces/go-sqlite3` SQLite driver (SQLite
+  3.54.1) in place of `modernc.org/sqlite`. Database files keep the same format.
 
 ## [0.3.5] - 2026-11-24
 

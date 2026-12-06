@@ -62,7 +62,7 @@ Windows 10 or later (x64) is required. Each release lists SHA-256 checksums in
 | --- | --- | --- |
 | Desktop host | Electron 44 | Starts and supervises the backend, loads only its loopback origin, installs updates |
 | Backend | Go 1.27 | Local HTTP API on `127.0.0.1`, domain logic, document rendering |
-| Storage | YAML, Markdown, SQLite ([modernc.org/sqlite](https://modernc.org/sqlite), pure Go) | Human-readable records plus SQLite for high-churn data |
+| Storage | YAML, Markdown, SQLite ([ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3), no cgo) | Human-readable records plus SQLite for high-churn data |
 | Secrets | Windows DPAPI and Credential Manager | Protects connector credentials and sensitive documents at rest |
 | UI | HTML, CSS, JavaScript ES modules | No framework and no build step |
 | Browser extension | Manifest V3 | Job and form capture through a paired, revocable credential |

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"careerhub.local/backend/internal/applications"
+	"careerhub.local/backend/internal/storage/sqlitestore"
 )
 
 // Entropy belongs to the owning service, never request data. Production UUIDs
@@ -155,8 +155,7 @@ func (e *engine) query(query string, limit int, args ...any) ([][]any, *Error) {
 func (e *engine) exec(query string, args ...any) (int64, *Error) {
 	result, err := e.tx.ExecContext(e.ctx, query, args...)
 	if err != nil {
-		var code interface{ Code() int }
-		if errors.As(err, &code) && code.Code()&255 == 19 {
+		if code, ok := sqlitestore.PrimaryCode(err); ok && code == 19 {
 			if e.creating {
 				return 0, invalid("An exact contact channel is already assigned")
 			}

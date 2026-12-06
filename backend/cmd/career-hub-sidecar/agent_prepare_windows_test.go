@@ -124,7 +124,7 @@ func runNativeSavedAgentPreparation(t *testing.T, base, mode string) {
 					}
 					materialFixtureFile(t, p, append(b, []byte("# drift\n")...))
 				case "ledger-drift":
-					db, err := sql.Open("sqlite", filepath.Join(data, "applications", "career_hub.sqlite3"))
+					db, err := sql.Open("sqlite3", filepath.Join(data, "applications", "career_hub.sqlite3"))
 					if err != nil {
 						t.Fatal(err)
 					}

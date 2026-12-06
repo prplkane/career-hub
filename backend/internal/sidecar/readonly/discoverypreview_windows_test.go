@@ -51,7 +51,7 @@ func installPreviewCase(t *testing.T, start protocol.StartRecord, test previewCa
 			writeFixture(t, root, relative, *raw)
 		}
 	}
-	db, err := sql.Open("sqlite", filepath.Join(start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
+	db, err := sql.Open("sqlite3", filepath.Join(start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
 	if err != nil {
 		t.Fatal(err)
 	}
