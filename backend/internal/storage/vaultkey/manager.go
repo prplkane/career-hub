@@ -48,6 +48,9 @@ const (
 	PurposeDatabase  Purpose = "database"
 	PurposeFiles     Purpose = "files"
 	PurposeBackupMAC Purpose = "backup-mac"
+	// PurposeDocumentKeyWrap wraps the document key in encrypted backups, so
+	// the recovery key also recovers identity documents.
+	PurposeDocumentKeyWrap Purpose = "document-key-wrap"
 )
 
 const (
@@ -91,7 +94,7 @@ func (v *Vault) State() State { return v.state.clone() }
 // Subkey derives the 32-byte key for one purpose. The caller owns the result.
 func (v *Vault) Subkey(purpose Purpose) ([]byte, error) {
 	switch purpose {
-	case PurposeDatabase, PurposeFiles, PurposeBackupMAC:
+	case PurposeDatabase, PurposeFiles, PurposeBackupMAC, PurposeDocumentKeyWrap:
 	default:
 		return nil, failure(CodePurposeInvalid)
 	}

@@ -118,7 +118,7 @@ func TestDatabaseSnapshotHelper(t *testing.T) {
 		}
 	}
 	called := false
-	p := withDatabaseSnapshot(ctx, dir, syntheticSnapshot, func(root *runtimepaths.Root, snapshot *databaseSnapshot) *Error {
+	p := withDatabaseSnapshot(ctx, dir, syntheticSnapshot, nil, func(root *runtimepaths.Root, snapshot *databaseSnapshot) *Error {
 		called = true
 		if scenario == "absent" {
 			if snapshot != nil {

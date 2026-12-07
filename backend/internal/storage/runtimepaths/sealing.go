@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -30,7 +31,20 @@ const (
 	// AgentConnectionFile stays plain: the separate agent client, which holds
 	// no vault key, reads the running sidecar's local session token from it.
 	AgentConnectionFile = "session/agent-connection.json"
+	// RestoreJournalFile and the stored-bytes areas below hold Home files
+	// exactly as stored, sealed or not: backup archives, backup and restore
+	// staging copies, and restore recovery evidence. Sealing them again would
+	// double-seal sealed files and break the stored-bytes digests that backups
+	// verify; the backup layer unseals copies explicitly.
+	RestoreJournalFile = ".career_hub_restore_journal.json"
 )
+
+// storedBytesAreas are Home-relative folders whose files are stored bytes.
+var storedBytesAreas = [][]string{
+	{".career_hub_staging", "backups"},
+	{".career_hub_staging", "restores"},
+	{"backups", "restore-recovery"},
+}
 
 // sealing is the process's active file sealing for one Data Home. It is
 // shared by every Root opened inside that Home after EnableSealing.
@@ -137,19 +151,39 @@ func (r *Root) attachSealing(components []string) *Error {
 	return nil
 }
 
+// SealedHomePath reports whether a Home-relative path is sealed by the active
+// rule. The backup layer uses it to unseal a staged or archived copy by the
+// path it has in the Home, not where the copy sits.
+func SealedHomePath(relative string) (bool, *Error) {
+	parts, e := relativeComponents(relative)
+	if e != nil {
+		return false, e
+	}
+	return sealedPath(parts), nil
+}
+
 // sealedPath reports whether a Home-relative path (normalized components) is
 // sealed. The plain set: the Home marker and key state, which are read before
 // unlocking; the agent connection file; documents/, which has its own
-// authenticated encryption; and SQLite databases with their journals, which
-// the database layer encrypts.
+// authenticated encryption; SQLite databases with their journals, which the
+// database layer encrypts; and the backup stored-bytes areas, archives under
+// backups/ and the restore journal.
 func sealedPath(parts []string) bool {
 	if len(parts) == 0 {
 		return false
 	}
-	if len(parts) == 1 && (parts[0] == MarkerFile || parts[0] == VaultKeyStateFile) {
+	if len(parts) == 1 && (parts[0] == MarkerFile || parts[0] == VaultKeyStateFile || parts[0] == RestoreJournalFile) {
 		return false
 	}
 	if strings.Join(parts, "/") == AgentConnectionFile {
+		return false
+	}
+	for _, area := range storedBytesAreas {
+		if len(parts) > len(area) && slices.Equal(parts[:len(area)], area) {
+			return false
+		}
+	}
+	if parts[0] == "backups" && len(parts) > 1 && strings.HasSuffix(parts[len(parts)-1], ".zip") {
 		return false
 	}
 	if parts[0] == "documents" {

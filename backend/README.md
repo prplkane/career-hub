@@ -71,6 +71,11 @@ Notes on a few packages whose names undersell them:
   ownership checks, atomic replace, single-owner Data Home claims, and the
   file sealing (encryption at rest, format in `sealedfile`) that every Data
   Home read and write passes through.
+- `homebackup` backs up an encrypted Data Home as the ciphertext it stores
+  (archive format 3) and authenticates the archive under the Home's vault key
+  before a restore extracts anything. The archive also carries the document
+  keys wrapped under the vault key. File names, sizes and the manifest's paths
+  stay readable in the ZIP.
 - `textcompat` reproduces Python 3.12 / Unicode 15 case folding and whitespace
   rules from pinned Unicode data. Stored skill keys depend on it, so it cannot
   be swapped for `golang.org/x/text/cases` without a data migration.

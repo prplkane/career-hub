@@ -114,7 +114,7 @@ func ParseManifest(raw []byte) (Manifest, *Error) {
 	}
 	format, ok := fields["format_version"].(json.Number)
 	f, err := strconv.ParseFloat(string(format), 64)
-	if !ok || err != nil || f != FormatVersion {
+	if !ok || err != nil || (f != FormatVersion && f != EncryptedFormatVersion) {
 		return out, failure("BACKUP_FORMAT_UNSUPPORTED")
 	}
 	version, ok := integer(fields["data_home_format_version"])
@@ -169,7 +169,7 @@ func ParseManifest(raw []byte) (Manifest, *Error) {
 		seen[key] = true
 		files = append(files, File{name, size, digest})
 	}
-	return Manifest{FormatVersion, 2, id, channel, schema, files}, nil
+	return Manifest{int(f), 2, id, channel, schema, files}, nil
 }
 
 // encoding/json replaces unpaired UTF-16 escapes. Refuse those instead of

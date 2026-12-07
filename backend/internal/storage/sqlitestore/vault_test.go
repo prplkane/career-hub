@@ -555,3 +555,55 @@ func TestGoldenEncryptedDatabaseOpens(t *testing.T) {
 		t.Fatalf("golden integrity %q %v", integrity, err)
 	}
 }
+
+func TestDatabaseHeaderDecryptsTheFirstBlock(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join("testdata", "golden-vault-v1.hex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := hex.DecodeString(strings.TrimSpace(string(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := make([]byte, DatabaseKeyBytes)
+	for i := range raw {
+		raw[i] = byte(i)
+	}
+	key, err := RegisterDatabaseKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Forget()
+	original := bytes.Clone(image)
+	header, err := DatabaseHeader(image, key)
+	if err != nil || len(header) != 100 || string(header[:16]) != sqliteHeader {
+		t.Fatalf("header %x %v", header, err)
+	}
+	if version := int(header[60])<<24 | int(header[61])<<16 | int(header[62])<<8 | int(header[63]); version != 24301 {
+		t.Fatalf("user_version %d", version)
+	}
+	if !bytes.Equal(image, original) {
+		t.Fatal("caller's bytes were changed")
+	}
+	other, err := RegisterDatabaseKey(bytes.Repeat([]byte{7}, DatabaseKeyBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Forget()
+	if _, err = DatabaseHeader(image, other); !errors.Is(err, ErrDatabaseKeyMismatch) {
+		t.Fatalf("wrong key %v", err)
+	}
+	if _, err = DatabaseHeader(image[:100], key); !errors.Is(err, ErrDatabaseKeyMismatch) {
+		t.Fatalf("short block %v", err)
+	}
+	other.Forget()
+	if _, err = DatabaseHeader(image, other); !errors.Is(err, ErrInvalidDatabaseKey) {
+		t.Fatalf("forgotten key %v", err)
+	}
+	if plain, err := DatabaseHeader(image, nil); err != nil || string(plain[:16]) == sqliteHeader {
+		t.Fatalf("encrypted bytes read as a plain header: %v", err)
+	}
+	if _, err = DatabaseHeader(image[:99], nil); !errors.Is(err, ErrNotPlainDatabase) {
+		t.Fatalf("short plain %v", err)
+	}
+}

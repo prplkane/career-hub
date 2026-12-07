@@ -27,12 +27,12 @@ type restoreValidationResult struct {
 // the ordinary staged payload, and never used as an export manifest themselves.
 // Retained stages and partial write facts survive failure. Physical is usable
 // only on success, after full semantic validation and active-source rehashing.
-func validateRestoreCopy(ctx context.Context, dataRoot, snapshot string, home datahome.Info, backend keys.Backend) (restoreValidationResult, *Error) {
-	return validateRestoreCopyWith(ctx, dataRoot, snapshot, home, backend, nil)
+func validateRestoreCopy(ctx context.Context, dataRoot, snapshot string, home datahome.Info, backend keys.Backend, vault *Vault) (restoreValidationResult, *Error) {
+	return validateRestoreCopyWith(ctx, dataRoot, snapshot, home, backend, vault, nil)
 }
 
 // afterValidation is a private deterministic drift/cancellation seam.
-func validateRestoreCopyWith(ctx context.Context, dataRoot, snapshot string, home datahome.Info, backend keys.Backend, afterValidation func()) (result restoreValidationResult, problem *Error) {
+func validateRestoreCopyWith(ctx context.Context, dataRoot, snapshot string, home datahome.Info, backend keys.Backend, vault *Vault, afterValidation func()) (result restoreValidationResult, problem *Error) {
 	result.Preparation.Namespace = runtimepaths.DirectoryNotCreated
 	result.Preparation.LastFile = runtimepaths.StreamPublication{Outcome: runtimepaths.FileNotPublished, CleanupConfirmed: true}
 	defer func() {
@@ -124,14 +124,14 @@ func validateRestoreCopyWith(ctx context.Context, dataRoot, snapshot string, hom
 	if reservation.Check() != nil || marker.Check() != nil {
 		return result, failure("BACKUP_SOURCE_CHANGED")
 	}
-	problem = withDatabaseSnapshotFrom(ctx, dataRoot, snapshot, snapshot+"/.physical/"+databasePath, func(_ *runtimepaths.Root, database *databaseSnapshot) *Error {
+	problem = withDatabaseSnapshotFrom(ctx, dataRoot, snapshot, snapshot+"/.physical/"+databasePath, vault, func(_ *runtimepaths.Root, database *databaseSnapshot) *Error {
 		if database != nil {
 			version := database.SchemaVersion
 			physical.SQLiteSchemaVersion, normalized.SQLiteSchemaVersion = &version, &version
 			normalized.Files = append(normalized.Files, database.File)
 		}
 		var p *Error
-		result.Validation, p = ValidateSnapshot(ctx, dataRoot, snapshot, normalized, backend)
+		result.Validation, p = validateSnapshot(ctx, dataRoot, snapshot, normalized, backend, vault, nil, validatePayloadDatabase)
 		return p
 	})
 	if problem != nil {

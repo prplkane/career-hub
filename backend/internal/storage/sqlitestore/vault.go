@@ -117,6 +117,34 @@ func verifyDatabaseKey(path string, key *DatabaseKey) error {
 	return nil
 }
 
+// DatabaseHeader returns the 100-byte SQLite header from the first 4096 bytes
+// of a database file, decrypted when key is not nil. It lets a caller that
+// already holds the file's bytes check the header without opening SQLite.
+func DatabaseHeader(firstBlock []byte, key *DatabaseKey) ([]byte, error) {
+	if key == nil {
+		if len(firstBlock) < 100 {
+			return nil, ErrNotPlainDatabase
+		}
+		return bytes.Clone(firstBlock[:100]), nil
+	}
+	if !key.registered() {
+		return nil, ErrInvalidDatabaseKey
+	}
+	if len(firstBlock) < cipherBlockBytes {
+		return nil, ErrDatabaseKeyMismatch
+	}
+	cipher := registryCipher{}.HBSH(registryCipher{}.KDF(key.id))
+	if cipher == nil {
+		return nil, ErrInvalidDatabaseKey
+	}
+	var tweak [8]byte // block offset 0, little-endian
+	block := cipher.Decrypt(bytes.Clone(firstBlock[:cipherBlockBytes]), tweak[:])
+	if !bytes.HasPrefix(block, []byte(sqliteHeader)) {
+		return nil, ErrDatabaseKeyMismatch
+	}
+	return bytes.Clone(block[:100]), nil
+}
+
 // verifyPlainDatabase refuses a plain read-write open of a non-empty file that
 // lacks the SQLite header. Opened read-write, an encrypted database looks
 // damaged to SQLite, which could then delete its hot journal or WAL file. A

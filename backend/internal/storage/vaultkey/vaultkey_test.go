@@ -21,9 +21,10 @@ const (
 )
 
 var kaSubkeys = map[Purpose]string{
-	PurposeDatabase:  "2fc7bc0b1a724615ca034a4fa0e72e80f103209fed6e4f6fc20c001dd0eed261",
-	PurposeFiles:     "db0eb609e5fb72a4466d1f71fbaae09abbbac67c93bb97bb6a919b25ffd87304",
-	PurposeBackupMAC: "e08ac15769093b6e3a54bd8042865de8a54d964a89a5c0d76057f0acae398cb2",
+	PurposeDatabase:        "2fc7bc0b1a724615ca034a4fa0e72e80f103209fed6e4f6fc20c001dd0eed261",
+	PurposeFiles:           "db0eb609e5fb72a4466d1f71fbaae09abbbac67c93bb97bb6a919b25ffd87304",
+	PurposeBackupMAC:       "e08ac15769093b6e3a54bd8042865de8a54d964a89a5c0d76057f0acae398cb2",
+	PurposeDocumentKeyWrap: "afac585a53c2be44c701523a23f6cb1c01a572af6d78597a24b4fc6a7ab29f0f",
 }
 
 func code(err error) string {

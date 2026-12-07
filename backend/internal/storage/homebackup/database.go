@@ -25,14 +25,16 @@ type databaseSnapshot struct {
 // must run in a dedicated admitted maintenance process, with managed/legacy file
 // writers stopped. A SQLite reservation alone is not a multi-file Home snapshot.
 // No schema initialization/upgrade, commit, listener or credential call occurs.
-func withDatabaseSnapshot(ctx context.Context, dataRoot, snapshot string, consume func(*runtimepaths.Root, *databaseSnapshot) *Error) (problem *Error) {
-	return withDatabaseSnapshotFrom(ctx, dataRoot, snapshot, databasePath, consume)
+func withDatabaseSnapshot(ctx context.Context, dataRoot, snapshot string, vault *Vault, consume func(*runtimepaths.Root, *databaseSnapshot) *Error) (problem *Error) {
+	return withDatabaseSnapshotFrom(ctx, dataRoot, snapshot, databasePath, vault, consume)
 }
 
 // Only the active backup source or a fixed private physical copy inside this
 // reserved snapshot may be opened. Restore validation uses the latter so SQLite
 // recovery/checkpoint/SHM effects cannot touch the active source or rollback tree.
-func withDatabaseSnapshotFrom(ctx context.Context, dataRoot, snapshot, sourceRelative string, consume func(*runtimepaths.Root, *databaseSnapshot) *Error) (problem *Error) {
+// A non-nil vault opens and copies the encrypted database under its key; the
+// staged image stays encrypted.
+func withDatabaseSnapshotFrom(ctx context.Context, dataRoot, snapshot, sourceRelative string, vault *Vault, consume func(*runtimepaths.Root, *databaseSnapshot) *Error) (problem *Error) {
 	if ctx == nil || ctx.Err() != nil {
 		return failure("BACKUP_CANCELED")
 	}
@@ -76,7 +78,7 @@ func withDatabaseSnapshotFrom(ctx context.Context, dataRoot, snapshot, sourceRel
 		}
 	}()
 	sourcePath := filepath.Join(dataRoot, filepath.FromSlash(sourceRelative))
-	db, err := sqlitestore.OpenReadWriteExisting(ctx, sourcePath)
+	db, err := openDatabaseReadWriteExisting(ctx, sourcePath, vault)
 	if err != nil {
 		return failure("BACKUP_DATABASE_OPEN_FAILED")
 	}
@@ -137,7 +139,7 @@ func withDatabaseSnapshotFrom(ctx context.Context, dataRoot, snapshot, sourceRel
 		}
 	}()
 	destination := filepath.Join(dataRoot, filepath.FromSlash(target))
-	if p := copySnapshotDatabase(ctx, sourcePath, destination, version); p != nil {
+	if p := copySnapshotDatabase(ctx, sourcePath, destination, version, vault); p != nil {
 		return p
 	}
 	fingerprint, p := destinationGuard.SyncAndFingerprint(ctx, sqlitestore.MaxBackupBytes)
@@ -158,8 +160,8 @@ func withDatabaseSnapshotFrom(ctx context.Context, dataRoot, snapshot, sourceRel
 	return problem
 }
 
-func copySnapshotDatabase(ctx context.Context, source, destination string, version int) (problem *Error) {
-	db, err := sqlitestore.OpenReadOnly(ctx, source)
+func copySnapshotDatabase(ctx context.Context, source, destination string, version int, vault *Vault) (problem *Error) {
+	db, err := openDatabaseReadOnly(ctx, source, vault)
 	if err != nil {
 		return failure("BACKUP_DATABASE_OPEN_FAILED")
 	}
@@ -177,10 +179,10 @@ func copySnapshotDatabase(ctx context.Context, source, destination string, versi
 			problem = failure("BACKUP_DATABASE_CLEANUP_FAILED")
 		}
 	}()
-	if err := sqlitestore.BackupIntoEmpty(ctx, reader, destination); err != nil {
+	if err := backupDatabaseIntoEmpty(ctx, reader, destination, vault); err != nil {
 		return failure("BACKUP_DATABASE_COPY_FAILED")
 	}
-	copy, err := sqlitestore.OpenReadOnly(ctx, destination)
+	copy, err := openDatabaseReadOnly(ctx, destination, vault)
 	if err != nil {
 		return failure("BACKUP_DATABASE_VERIFY_FAILED")
 	}

@@ -29,6 +29,17 @@ func TestSealedPathKeepsOnlyThePlainSet(t *testing.T) {
 		{[]string{"session", "agent-connection.json"}, false},
 		{[]string{"session", "other.json"}, true},
 		{[]string{"areas", "session", "agent-connection.json"}, true},
+		{[]string{RestoreJournalFile}, false},
+		{[]string{".career_hub_staging", "backups", "abc", "career_vault", "profile.yaml"}, false},
+		{[]string{".career_hub_staging", "restores", "abc", "jobs", "a.yaml"}, false},
+		{[]string{".career_hub_staging", "other", "a.yaml"}, true},
+		{[]string{".career_hub_staging", "backups"}, true},
+		{[]string{"backups", "restore-recovery", "restore_abc", "receipt.json"}, false},
+		{[]string{"backups", "backup_abc.zip"}, false},
+		{[]string{"backups", "nested", "manual.zip"}, false},
+		{[]string{"backups", "sqlite-schema-recovery", "x.json"}, true},
+		{[]string{"career_vault", "export.zip"}, true},
+		{[]string{"areas", RestoreJournalFile}, true},
 		{[]string{"profile.yaml"}, true},
 		{[]string{"career_vault", MarkerFile}, true},
 		{[]string{"career_vault", VaultKeyStateFile}, true},
@@ -40,6 +51,17 @@ func TestSealedPathKeepsOnlyThePlainSet(t *testing.T) {
 		if got := sealedPath(tc.parts); got != tc.sealed {
 			t.Errorf("%v: sealed=%v, want %v", tc.parts, got, tc.sealed)
 		}
+	}
+}
+
+func TestSealedHomePathClassifiesHomeRelativePaths(t *testing.T) {
+	for relative, want := range map[string]bool{"career_vault/profile.yaml": true, "documents/files/a.chdoc": false, "applications/career_hub.sqlite3": false, MarkerFile: false} {
+		if got, e := SealedHomePath(relative); e != nil || got != want {
+			t.Errorf("%s: %v %v", relative, got, e)
+		}
+	}
+	if _, e := SealedHomePath("../escape"); e == nil {
+		t.Fatal("invalid path classified")
 	}
 }
 

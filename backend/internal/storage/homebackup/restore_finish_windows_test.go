@@ -174,7 +174,7 @@ func TestRestoreFinishHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 		stage := snapshotPrefix + id
-		_, problem := validateRestoreCopy(ctx, dir, stage, home, nil)
+		_, problem := validateRestoreCopy(ctx, dir, stage, home, nil, nil)
 		return problem
 	}
 	ops := restoreFinishOperations{}

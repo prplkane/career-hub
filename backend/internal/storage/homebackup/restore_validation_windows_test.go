@@ -203,7 +203,7 @@ func TestRestoreValidationHelper(t *testing.T) {
 			}
 		}
 	}
-	result, problem := validateRestoreCopyWith(ctx, dir, syntheticSnapshot, *home, backend, mutate)
+	result, problem := validateRestoreCopyWith(ctx, dir, syntheticSnapshot, *home, backend, nil, mutate)
 	if mode != "drift" && mode != "same-size-drift" && !reflect.DeepEqual(before, readActive()) {
 		t.Fatal("validation altered active source")
 	}

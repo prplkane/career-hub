@@ -10,6 +10,7 @@ import (
 
 	"careerhub.local/backend/internal/applications"
 	"careerhub.local/backend/internal/intake/resumelibrary"
+	"careerhub.local/backend/internal/storage/runtimepaths"
 	"careerhub.local/backend/internal/storage/sqlitestore"
 )
 
@@ -46,15 +47,16 @@ func validatePayloadDatabaseFrom(s, database payloadSource, dataRoot string, exp
 	if lease.Size() != file.SizeBytes {
 		return nil, 0, failure("BACKUP_PAYLOAD_CHANGED")
 	}
-	var header [20]byte
-	if _, err := lease.ReadAt(header[:], 0); err != nil || string(header[:16]) != "SQLite format 3\x00" || header[18] != 1 || header[19] != 1 {
+	// An encrypted image has no readable header: decrypt its first block.
+	block := make([]byte, min(lease.Size(), 4096))
+	if _, err := lease.ReadAt(block, 0); (err != nil && err != io.EOF) || !standaloneHeader(block, database.vault) {
 		return nil, 0, failure("BACKUP_DATABASE_NOT_STANDALONE")
 	}
 	hash := sha256.New()
 	if n, err := io.CopyBuffer(hash, io.NewSectionReader(lease, 0, lease.Size()), make([]byte, 64<<10)); err != nil || n != file.SizeBytes || hex.EncodeToString(hash.Sum(nil)) != file.SHA256 {
 		return nil, 0, failure("BACKUP_PAYLOAD_CHANGED")
 	}
-	db, err := sqlitestore.OpenReadOnly(s.ctx, filepath.Join(dataRoot, filepath.FromSlash(database.prefix+databasePath)))
+	db, err := openDatabaseReadOnly(s.ctx, filepath.Join(dataRoot, filepath.FromSlash(database.prefix+databasePath)), database.vault)
 	if err != nil {
 		return nil, 0, failure("BACKUP_DATABASE_VERIFY_FAILED")
 	}
@@ -150,6 +152,18 @@ func validateResumeReferences(s payloadSource, conn *sql.Conn) (count int, probl
 		size, sizeOK := sizeValue.(int64)
 		if !ok || !hashOK || !sizeOK || !safeName(relative) || !strings.HasPrefix(relative, resumelibrary.LibraryPath+"/") || size < 0 || !lowerHex(digest, 64) {
 			return 0, failure("BACKUP_RESUME_REFERENCE_INVALID")
+		}
+		if s.vault != nil {
+			// The library records plaintext digests; the manifest records stored
+			// bytes. Compare the unsealed content.
+			plain, present, p := s.read(relative, runtimepaths.MaxObjectReadBytes)
+			sum, length := sha256.Sum256(plain), int64(len(plain))
+			clear(plain)
+			if p != nil || !present || length != size || hex.EncodeToString(sum[:]) != digest {
+				return 0, failure("BACKUP_RESUME_REFERENCE_INVALID")
+			}
+			count++
+			continue
 		}
 		file, present := s.files[relative]
 		if !present || file.SHA256 != digest || file.SizeBytes != size {
