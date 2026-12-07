@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"careerhub.local/backend/internal/storage/sealedfile"
 	"careerhub.local/backend/internal/textcompat"
 )
 
@@ -50,6 +51,11 @@ type Root struct {
 	bindings []binding
 	runFiles runFileIdentities
 	closed   bool
+
+	// seal is the active file sealing when the Root lies inside a sealed
+	// Data Home; sealPrefix is the Root's position below that Home.
+	seal       *sealing
+	sealPrefix []string
 }
 
 // Open requires an existing explicit absolute directory, never a filesystem
@@ -120,6 +126,9 @@ func open(root string, create bool) (_ *Root, changed bool, problem *Error) {
 		r.base = child
 	}
 	if e = checkBindings(r.bindings); e != nil {
+		return nil, changed, e
+	}
+	if e = r.attachSealing(components); e != nil {
 		return nil, changed, e
 	}
 	ok = true
@@ -338,6 +347,12 @@ func (r *Root) readFileChecked(relative string, limit, ceiling int64, singleLink
 	if limit < 0 || limit > ceiling {
 		return nil, false, failure("READ_LIMIT_INVALID")
 	}
+	// A sealed file is a constant overhead larger than its plaintext; the
+	// caller's limit applies to the plaintext.
+	plainLimit, seal := limit, r.sealFor(relative)
+	if seal != nil {
+		limit += int64(sealedfile.Overhead)
+	}
 	checked, e := r.walk(relative)
 	if checked != nil {
 		defer func() {
@@ -413,6 +428,14 @@ func (r *Root) readFileChecked(relative string, limit, ceiling int64, singleLink
 	}
 	if e := checkBindings(bindings); e != nil {
 		return nil, false, e
+	}
+	if seal != nil {
+		if raw, e = seal.openBytes(raw); e != nil {
+			return nil, false, e
+		}
+		if int64(len(raw)) > plainLimit {
+			return nil, false, failure("FILE_SIZE_LIMIT")
+		}
 	}
 	return raw, true, nil
 }

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"careerhub.local/backend/internal/storage/sealedfile"
 	"careerhub.local/backend/internal/textcompat"
 )
 
@@ -99,7 +100,11 @@ func (o *ObservedRuns) ChildMetadata(name, leaf string) (result ObservedMetadata
 		return result, failure("PATH_CHANGED")
 	}
 	o.leaves[key] = last
-	return ObservedMetadata{last.present, last.size, last.modified}, nil
+	size := last.size
+	if seal := r.sealFor(name + "/" + leaf); seal != nil && last.present {
+		size = seal.plaintextSize(child, leaf, size)
+	}
+	return ObservedMetadata{last.present, size, last.modified}, nil
 }
 
 // Intake runs contain a small fixed artifact set. Capping each child scan
@@ -358,6 +363,10 @@ func (o *ObservedRuns) ReadChildFile(name, leaf string, limit int64) (result Obs
 	if e != nil {
 		return ObservedFile{}, e
 	}
+	plainLimit, seal := limit, r.sealFor(name+"/"+leaf)
+	if seal != nil {
+		limit += int64(sealedfile.Overhead)
+	}
 	if first.present && first.size > limit {
 		return ObservedFile{}, failure("FILE_SIZE_LIMIT")
 	}
@@ -386,6 +395,14 @@ func (o *ObservedRuns) ReadChildFile(name, leaf string, limit int64) (result Obs
 		after, err := file.Stat()
 		if err != nil || isLinkLike(after) || !after.Mode().IsRegular() || !os.SameFile(first.info, after) || first.size != after.Size() || !first.modified.Equal(after.ModTime()) {
 			return ObservedFile{}, failure("PATH_CHANGED")
+		}
+		if seal != nil {
+			if content, e = seal.openBytes(content); e != nil {
+				return ObservedFile{}, e
+			}
+			if int64(len(content)) > plainLimit {
+				return ObservedFile{}, failure("FILE_SIZE_LIMIT")
+			}
 		}
 		result.Content = content
 	}

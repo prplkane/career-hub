@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+
+	"careerhub.local/backend/internal/storage/sealedfile"
 )
 
 // RemoveFile removes one existing regular single-link file only after matching
@@ -44,14 +46,18 @@ func (r *Root) removeFile(relative string, expected []byte, remove func(*os.Root
 		return false, failure("FILE_MISSING")
 	}
 	bindings := appendBindings(r.bindings, checked.bindings)
-	identity, e := readReplacementBytes(checked, checked.info, expected)
+	limit, seal := MaxReadBytes, r.sealFor(relative)
+	if seal != nil {
+		limit += int64(sealedfile.Overhead)
+	}
+	identity, e := readReplacementBytes(checked, checked.info, expected, seal, limit)
 	if e != nil {
 		return false, e
 	}
 	if e = replacementBindings(checked, bindings); e != nil {
 		return false, e
 	}
-	if _, e = readReplacementBytes(checked, identity, expected); e != nil {
+	if _, e = readReplacementBytes(checked, identity, expected, seal, limit); e != nil {
 		return false, e
 	}
 	if e = replacementBindings(checked, bindings); e != nil {

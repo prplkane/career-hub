@@ -111,7 +111,7 @@ func publishCreationWithLimit(parent *os.Root, stageName, target string, identit
 	if err != nil {
 		return false, failure("FILE_STAT")
 	}
-	if limit != MaxReadBytes && limit != MaxObjectReadBytes || before.Size() > limit {
+	if !publicationLimit(limit) || before.Size() > limit {
 		return false, failure("FILE_SIZE_LIMIT")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, limit+1))

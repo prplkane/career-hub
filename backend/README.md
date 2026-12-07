@@ -53,7 +53,7 @@ comment (`go doc ./internal/<directory>/<package>`).
 | Directory | Packages |
 | --- | --- |
 | `sidecar/` | `startup`, `runtime`, `protocol`, `httpapi`, `readonly`, `assessment`, `maintenance` |
-| `storage/` | `datahome` (with `datahome/privacy`), `runtimepaths`, `sqlitestore`, `operationgate`, `homebackup`, `documentmigration`, `documents` (with `envelope`, `keys`, `ledger`, `legacydpapi`), `secretstore`, `vaultkey` |
+| `storage/` | `datahome` (with `datahome/privacy`), `runtimepaths`, `sqlitestore`, `operationgate`, `homebackup`, `documentmigration`, `documents` (with `envelope`, `keys`, `ledger`, `legacydpapi`), `secretstore`, `vaultkey`, `sealedfile` |
 | `vault/` | `vaultread`, `vaultwrite`, `vaultsetup`, `calendarinput`, `eligibilityfacts` |
 | `skills/` | `catalog`, `matching`, `resolver`, `cataloginput`, `catalogstore`, `catalogtransaction`, `catalogwrite`, `competencyexplorer`, `demandgaps` |
 | `intake/` | `intakeextract`, `intakeread`, `intakereview`, `intakeview`, `sourceupload`, `resumelibrary`, `resumeplan` |
@@ -68,7 +68,9 @@ comment (`go doc ./internal/<directory>/<package>`).
 Notes on a few packages whose names undersell them:
 
 - `runtimepaths` is the filesystem-safety layer: rooted walks, Windows ACL and
-  ownership checks, atomic replace, and single-owner Data Home claims.
+  ownership checks, atomic replace, single-owner Data Home claims, and the
+  file sealing (encryption at rest, format in `sealedfile`) that every Data
+  Home read and write passes through.
 - `textcompat` reproduces Python 3.12 / Unicode 15 case folding and whitespace
   rules from pinned Unicode data. Stored skill keys depend on it, so it cannot
   be swapped for `golang.org/x/text/cases` without a data migration.

@@ -7,6 +7,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+
+	"careerhub.local/backend/internal/storage/sealedfile"
 )
 
 // ReplaceFile replaces one existing regular, single-link file through retained
@@ -58,7 +60,17 @@ func (r *Root) replaceFile(relative string, expected, replacement []byte, ops re
 		return false, failure("FILE_MISSING")
 	}
 	bindings := appendBindings(r.bindings, checked.bindings)
-	original, problem := readReplacementBytes(checked, checked.info, expected)
+	// In a sealed path, expected is compared with the current file's plaintext
+	// and the replacement is sealed once; the stage and the published file are
+	// then compared with the sealed bytes actually written.
+	written, rawLimit, seal := replacement, MaxReadBytes, r.sealFor(relative)
+	if seal != nil {
+		if written, problem = seal.sealBytes(replacement); problem != nil {
+			return false, problem
+		}
+		rawLimit += int64(sealedfile.Overhead)
+	}
+	original, problem := readReplacementBytes(checked, checked.info, expected, seal, rawLimit)
 	if problem != nil {
 		return false, problem
 	}
@@ -117,7 +129,7 @@ func (r *Root) replaceFile(relative string, expected, replacement []byte, ops re
 	if problem = replacementLinkCheck(stage, stageIdentity); problem != nil {
 		return false, problem
 	}
-	if n, err := ops.write(stage, replacement); err != nil || n != len(replacement) {
+	if n, err := ops.write(stage, written); err != nil || n != len(written) {
 		return false, failure("FILE_WRITE")
 	}
 	if err := ops.sync(stage); err != nil {
@@ -128,13 +140,13 @@ func (r *Root) replaceFile(relative string, expected, replacement []byte, ops re
 		return false, failure("FILE_CLOSE")
 	}
 	staged := &checkedPath{parent: checked.parent, name: stageName, info: stageIdentity, present: true}
-	if _, problem = readReplacementBytes(staged, stageIdentity, replacement); problem != nil {
+	if _, problem = readReplacementBytes(staged, stageIdentity, written, nil, rawLimit); problem != nil {
 		if problem.Code == "FILE_CONFLICT" {
 			problem = failure("FILE_STAGE")
 		}
 		return false, problem
 	}
-	if _, problem = readReplacementBytes(checked, original, expected); problem != nil {
+	if _, problem = readReplacementBytes(checked, original, expected, seal, rawLimit); problem != nil {
 		return false, problem
 	}
 	if problem = replacementBindings(checked, bindings); problem != nil {
@@ -151,7 +163,7 @@ func (r *Root) replaceFile(relative string, expected, replacement []byte, ops re
 		return committed, failure("FILE_RENAME")
 	}
 	committed = true
-	if _, problem = readReplacementBytes(checked, stageIdentity, replacement); problem != nil {
+	if _, problem = readReplacementBytes(checked, stageIdentity, written, nil, rawLimit); problem != nil {
 		return true, problem
 	}
 	if problem = replacementBindings(checked, bindings); problem != nil {
@@ -162,7 +174,9 @@ func (r *Root) replaceFile(relative string, expected, replacement []byte, ops re
 
 // All leaf opens are read-only. Only the exclusively created stage receives
 // writes; the destination name is replaced, never followed by a write open.
-func readReplacementBytes(path *checkedPath, identity fs.FileInfo, expected []byte) (observed fs.FileInfo, problem *Error) {
+// With unseal, the file's plaintext is compared with expected; limit bounds the
+// bytes on disk.
+func readReplacementBytes(path *checkedPath, identity fs.FileInfo, expected []byte, unseal *sealing, limit int64) (observed fs.FileInfo, problem *Error) {
 	file, err := path.parent.OpenFile(path.name, readOnlyFlags(), 0)
 	if err != nil {
 		return nil, failure("FILE_OPEN")
@@ -185,17 +199,17 @@ func readReplacementBytes(path *checkedPath, identity fs.FileInfo, expected []by
 	if problem := replacementLinkCheck(file, before); problem != nil {
 		return nil, problem
 	}
-	if before.Size() > MaxReadBytes {
+	if before.Size() > limit {
 		return nil, failure("FILE_SIZE_LIMIT")
 	}
 	if problem := path.recheckLeaf(before); problem != nil {
 		return nil, problem
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, MaxReadBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, failure("FILE_READ")
 	}
-	if int64(len(raw)) > MaxReadBytes {
+	if int64(len(raw)) > limit {
 		return nil, failure("FILE_SIZE_LIMIT")
 	}
 	after, err := file.Stat()
@@ -210,6 +224,11 @@ func readReplacementBytes(path *checkedPath, identity fs.FileInfo, expected []by
 	}
 	if problem := path.recheckLeaf(after); problem != nil {
 		return nil, problem
+	}
+	if unseal != nil {
+		if raw, problem = unseal.openBytes(raw); problem != nil {
+			return nil, problem
+		}
 	}
 	if !bytes.Equal(raw, expected) {
 		return nil, failure("FILE_CONFLICT")
