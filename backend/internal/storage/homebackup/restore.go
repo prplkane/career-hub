@@ -151,6 +151,9 @@ func restoreOwned(ctx context.Context, request RestoreRequest, backend keys.Back
 	if admission != nil {
 		return result, failure(admission.Code)
 	}
+	if p := request.Vault.matchHome(*home); p != nil {
+		return result, p
+	}
 	initial, p := runRestoreValidation(ctx, request.DataRoot, *home, backend, request.Vault, ops, &result.InitialValidation)
 	if p != nil {
 		return result, p
@@ -253,6 +256,9 @@ func restoreOwned(ctx context.Context, request RestoreRequest, backend keys.Back
 		return result, p
 	}
 	result.Finish, p = finishRestore(ctx, root, request.Channel, true, false, func(ctx context.Context, _ *runtimepaths.Root, home datahome.Info) *Error {
+		if p := request.Vault.matchHome(home); p != nil {
+			return p
+		}
 		_, p := runRestoreValidation(ctx, request.DataRoot, home, backend, request.Vault, ops, &result.FinalValidation)
 		return p
 	}, ops.finish)
@@ -292,6 +298,9 @@ func recoverOwned(ctx context.Context, request RecoverRequest, backend keys.Back
 		return result, p
 	}
 	result.Finish, p = finishRestore(ctx, root, request.Channel, true, true, func(ctx context.Context, _ *runtimepaths.Root, home datahome.Info) *Error {
+		if p := request.Vault.matchHome(home); p != nil {
+			return p
+		}
 		_, p := runRestoreValidation(ctx, request.DataRoot, home, backend, request.Vault, ops, &result.FinalValidation)
 		return p
 	}, ops.finish)

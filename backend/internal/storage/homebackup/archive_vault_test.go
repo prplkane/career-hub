@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"careerhub.local/backend/internal/storage/datahome"
 	"careerhub.local/backend/internal/storage/vaultkey"
 )
 
@@ -58,6 +59,7 @@ var testDocumentKeyID = "key_" + strings.Repeat("a", 32)
 func encryptedManifest(files ...File) Manifest {
 	manifest := testManifest(files...)
 	manifest.FormatVersion = EncryptedFormatVersion
+	manifest.DataHomeFormatVersion = datahome.EncryptedFormatVersion
 	return manifest
 }
 

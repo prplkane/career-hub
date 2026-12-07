@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"careerhub.local/backend/internal/storage/datahome"
 	"careerhub.local/backend/internal/storage/runtimepaths"
 	"careerhub.local/backend/internal/storage/sealedfile"
 	"careerhub.local/backend/internal/storage/sqlitestore"
@@ -78,6 +79,19 @@ func (v *Vault) Forget() {
 		v.database.Forget()
 		v.database = nil
 	}
+}
+
+// matchHome requires a vault exactly for an encrypted Home, and that vault's
+// own Home: a plain Home is backed up and restored without one.
+func (v *Vault) matchHome(home datahome.Info) *Error {
+	encrypted := home.FormatVersion == datahome.EncryptedFormatVersion
+	switch {
+	case encrypted && v == nil:
+		return failure("BACKUP_VAULT_REQUIRED")
+	case !encrypted && v != nil, v != nil && v.context.DataHomeID != home.DataHomeID:
+		return failure("BACKUP_VAULT_MISMATCH")
+	}
+	return nil
 }
 
 func (*Vault) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "[backup vault]") }

@@ -185,7 +185,7 @@ func recoveryOwnershipError(problem *runtimepaths.Error) error {
 func recoveryAdmissionError(problem *datahome.Error) error {
 	if problem != nil {
 		switch problem.Code {
-		case "DATA_HOME_UNAVAILABLE", "INVALID_DATA_HOME", "DATA_HOME_NEWER_THAN_APP",
+		case "DATA_HOME_UNAVAILABLE", "INVALID_DATA_HOME", "DATA_HOME_NEWER_THAN_APP", "DATA_HOME_LOCKED",
 			"DATA_HOME_MIGRATION_REQUIRED", "DATA_HOME_RECOVERY_REQUIRED", "DATA_HOME_CHANNEL_MISMATCH",
 			"DATA_HOME_INPUT_UNSUPPORTED", "DATA_HOME_OWNERSHIP_REQUIRED":
 			return fail(problem.Code)

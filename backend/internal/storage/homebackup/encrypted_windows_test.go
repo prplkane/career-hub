@@ -55,9 +55,9 @@ func TestEncryptedHomeBackupNative(t *testing.T) {
 	for _, mode := range []string{"roundtrip", "not-sealed", "seal-invalid", "partial"} {
 		t.Run(mode, func(t *testing.T) { runEncryptedHomeHelper(t, t.TempDir(), mode) })
 	}
-	// The backup owner works from its explicit vault alone: a maintenance
-	// process that never enables sealing backs up and restores the same Home.
-	t.Run("unsealed-process", func(t *testing.T) {
+	// A maintenance process that never unlocked the Home is refused before it
+	// reads anything, even when it holds the backup vault.
+	t.Run("locked-process", func(t *testing.T) {
 		dir := t.TempDir()
 		runEncryptedHomeHelper(t, dir, "seed-only")
 		runEncryptedHomeHelper(t, dir, "roundtrip-unsealed")
@@ -205,6 +205,9 @@ func TestEncryptedHomeHelper(t *testing.T) {
 	}
 	created, p := CreateOwned(ctx, request, backend)
 	switch mode {
+	case "roundtrip-unsealed":
+		wantProblem(t, p, "DATA_HOME_LOCKED")
+		return
 	case "not-sealed":
 		wantProblem(t, p, "BACKUP_PAYLOAD_NOT_SEALED")
 		return
@@ -265,7 +268,8 @@ func TestEncryptedHomeHelper(t *testing.T) {
 		case VaultSectionName, MACName:
 			return nil, false
 		case ManifestName:
-			return bytes.Replace(content, []byte(`"format_version":3`), []byte(`"format_version":2`), 1), true
+			// A plain archive comes from a plain Home: both formats are 2.
+			return bytes.ReplaceAll(content, []byte(`format_version":3`), []byte(`format_version":2`)), true
 		}
 		return content, true
 	}))
@@ -285,11 +289,9 @@ func TestEncryptedHomeHelper(t *testing.T) {
 		_, p := restore(archive, vault, restoreOperations{newID: newBackupID})
 		wantProblem(t, p, code)
 	}
-	// Without its vault the live Home itself fails validation (its database
-	// cannot be opened), before the archive is opened. Archive.Authenticate's own
-	// BACKUP_VAULT_REQUIRED is covered by the archive tests.
+	// An encrypted Home is never restored without its vault.
 	_, p = restore(encryptedArchive, nil, restoreOperations{newID: newBackupID})
-	wantProblem(t, p, "BACKUP_DATABASE_OPEN_FAILED")
+	wantProblem(t, p, "BACKUP_VAULT_REQUIRED")
 	if unsealed("jobs/a.txt") != "changed live" {
 		t.Fatal("refused restore changed the live Home")
 	}
@@ -368,7 +370,7 @@ func rewriteZIP(t *testing.T, raw []byte, change func(name string, content []byt
 
 func seedEncryptedHome(t *testing.T, ctx context.Context, dir, mode string, root *runtimepaths.Root, vault *Vault, write func(string, []byte)) {
 	t.Helper()
-	marker, markerProblem := datahome.MarkerBytes("stable", testHomeID)
+	marker, markerProblem := datahome.MarkerBytesFor("stable", testHomeID, datahome.EncryptedFormatVersion)
 	if markerProblem != nil {
 		t.Fatal(markerProblem)
 	}

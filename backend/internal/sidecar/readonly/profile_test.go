@@ -257,7 +257,7 @@ func TestNativeProfileRevalidatesResourcesAndHomeBeforeVault(t *testing.T) {
 		{"resource", "VERSION", "invalid", "SIDECAR_RESOURCE_INVALID", true, false},
 		{"missing_marker", datahome.MarkerPath, "", "DATA_HOME_UNAVAILABLE", false, true},
 		{"identity", datahome.MarkerPath, marker("dev", "dh_ffffffffffffffffffffffffffffffff"), "DATA_HOME_IDENTITY_CHANGED", false, false},
-		{"newer", datahome.MarkerPath, `{"application":"CareerHub","format_version":3,"channel":"dev"}`, "DATA_HOME_NEWER_THAN_APP", false, false},
+		{"newer", datahome.MarkerPath, `{"application":"CareerHub","format_version":4,"channel":"dev"}`, "DATA_HOME_NEWER_THAN_APP", false, false},
 		{"channel", datahome.MarkerPath, marker("stable", fixtureID), "DATA_HOME_CHANNEL_MISMATCH", false, false},
 		{"recovery", datahome.DocumentRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED", false, false},
 	} {

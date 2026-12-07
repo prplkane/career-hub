@@ -40,6 +40,11 @@ func unsupported(reason string) *Error {
 	return &Error{Code: "DATA_HOME_INPUT_UNSUPPORTED", Unsupported: reason}
 }
 
+// EncryptedFormatVersion is the marker format of a Data Home encrypted at rest
+// under a vault key. Format 2 is a plain Home. Apps that predate encryption
+// refuse format 3 as DATA_HOME_NEWER_THAN_APP instead of misreading it.
+const EncryptedFormatVersion = 3
+
 type Info struct {
 	FormatVersion int    `json:"format_version"`
 	Channel       string `json:"channel"`
@@ -296,10 +301,31 @@ func readMarker(source reader) (*Info, bool, *Error) {
 	if e != nil {
 		return nil, false, e
 	}
+	// An encrypted Home is admitted only by a process that unlocked it, so
+	// nothing reads it as plaintext or writes plaintext into it. A plain Home
+	// is never admitted where sealing is required: that would write sealed
+	// files the Home's format does not promise.
+	sealed := false
+	if s, ok := source.(interface{ SealingRequired() bool }); ok {
+		sealed = s.SealingRequired()
+	}
+	if info.FormatVersion == EncryptedFormatVersion && !sealed {
+		return nil, false, fail("DATA_HOME_LOCKED")
+	}
+	if info.FormatVersion != EncryptedFormatVersion && sealed {
+		return nil, false, fail("DATA_HOME_UNAVAILABLE")
+	}
 	return info, true, nil
 }
 
 func parseMarker(raw []byte) (*Info, *Error) {
+	return parseMarkerMode(raw, false)
+}
+
+// ParseMarker parses marker bytes without any filesystem access or admission.
+// It grants nothing: the unlock step uses it to learn whether a Home is
+// encrypted before the Home can be admitted.
+func ParseMarker(raw []byte) (*Info, *Error) {
 	return parseMarkerMode(raw, false)
 }
 
@@ -357,20 +383,25 @@ func parseMarkerMode(raw []byte, allowLegacy bool) (*Info, *Error) {
 	if channel != "dev" && channel != "stable" {
 		return nil, fail("INVALID_DATA_HOME")
 	}
-	if version.Cmp(big.NewInt(2)) > 0 {
+	if version.Cmp(big.NewInt(EncryptedFormatVersion)) > 0 {
 		return nil, fail("DATA_HOME_NEWER_THAN_APP")
 	}
 	if allowLegacy && version.Cmp(big.NewInt(1)) == 0 && len(payload) == 3 {
 		return &Info{1, channel, true, ""}, nil
 	}
-	if version.Cmp(big.NewInt(2)) != 0 {
+	// The document migration moves documents trees across what an encrypted
+	// Home seals; it never runs on one.
+	if allowLegacy && version.Cmp(big.NewInt(EncryptedFormatVersion)) == 0 {
+		return nil, fail("DATA_HOME_NEWER_THAN_APP")
+	}
+	if version.Cmp(big.NewInt(2)) < 0 {
 		return nil, fail("DATA_HOME_MIGRATION_REQUIRED")
 	}
 	id, ok := payload["data_home_id"].(string)
 	if len(payload) != 4 || !ok || !validHomeID(id) {
 		return nil, fail("INVALID_DATA_HOME")
 	}
-	return &Info{2, channel, true, id}, nil
+	return &Info{int(version.Int64()), channel, true, id}, nil
 }
 
 func validHomeID(id string) bool {

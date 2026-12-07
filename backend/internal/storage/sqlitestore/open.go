@@ -96,7 +96,13 @@ func windowsDeviceComponent(component string) bool {
 // option prohibits SQLite's auxiliary WAL/SHM effects or confines native opens.
 // The five-second context bounds cooperative operations, not blocking OS calls
 // or a driver open/busy handler that does not observe cancellation promptly.
+//
+// Inside a Data Home enabled with EnableHomeEncryption it opens the database
+// under the Home's key, as OpenReadOnlyEncrypted does.
 func OpenReadOnly(ctx context.Context, absolutePath string) (*sql.DB, error) {
+	if key, inside := homeKey(absolutePath); inside {
+		return OpenReadOnlyEncrypted(ctx, absolutePath, key)
+	}
 	return openReadOnly(ctx, absolutePath, nil)
 }
 
@@ -131,7 +137,11 @@ func openReadOnly(ctx context.Context, absolutePath string, key *DatabaseKey) (*
 // fallback. The caller must retain native path guards and process ownership.
 // mode=rw refuses to create a missing main file. A transaction begins IMMEDIATE
 // so schema preparation can reserve the writer before taking its recovery copy.
+// Inside a Data Home enabled with EnableHomeEncryption it uses the Home's key.
 func OpenReadWriteExisting(ctx context.Context, absolutePath string) (*sql.DB, error) {
+	if key, inside := homeKey(absolutePath); inside {
+		return OpenReadWriteExistingEncrypted(ctx, absolutePath, key)
+	}
 	return openReadWriteExisting(ctx, absolutePath, nil)
 }
 

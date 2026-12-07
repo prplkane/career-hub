@@ -13,6 +13,8 @@ func TestManifestInvalidFields(t *testing.T) {
 	}{
 		{"format-bool", "format_version", true},
 		{"future-format", "format_version", 4},
+		{"encrypted-archive-plain-home", "format_version", 3},
+		{"plain-archive-encrypted-home", "data_home_format_version", 3},
 		{"old-format", "format_version", 1},
 		{"home-float", "data_home_format_version", json.Number("2.0")},
 		{"home-old", "data_home_format_version", 1},

@@ -255,7 +255,9 @@ func TestBootstrapRefusesUnsafeAdmissionBeforeMutation(t *testing.T) {
 	}{
 		{"invalid-marker", MarkerPath, "{}", "admission", "INVALID_DATA_HOME", false},
 		{"old-marker", MarkerPath, strings.Replace(string(canonical), "\"format_version\":2", "\"format_version\":1", 1), "admission", "DATA_HOME_MIGRATION_REQUIRED", false},
-		{"new-marker", MarkerPath, strings.Replace(string(canonical), "\"format_version\":2", "\"format_version\":3", 1), "admission", "DATA_HOME_NEWER_THAN_APP", false},
+		{"new-marker", MarkerPath, strings.Replace(string(canonical), "\"format_version\":2", "\"format_version\":4", 1), "admission", "DATA_HOME_NEWER_THAN_APP", false},
+		// An encrypted Home this process did not unlock is never bootstrapped over.
+		{"locked-marker", MarkerPath, strings.Replace(string(canonical), "\"format_version\":2", "\"format_version\":3", 1), "admission", "DATA_HOME_LOCKED", false},
 		{"other-channel", MarkerPath, strings.Replace(string(canonical), "stable", "dev", 1), "admission", "DATA_HOME_CHANNEL_MISMATCH", false},
 		{"document-recovery", DocumentRecoveryPath, "opaque", "recovery", "DATA_HOME_RECOVERY_REQUIRED", false},
 		{"restore-recovery", RestoreRecoveryPath, "opaque", "recovery", "DATA_HOME_RECOVERY_REQUIRED", false},

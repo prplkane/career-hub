@@ -26,7 +26,13 @@ func (e *BackupError) Unwrap() error { return e.cause }
 // that itself owns a write transaction. Cancellation is checked between bounded
 // page batches, never by abandoning a goroutine with live native resources.
 // Failure can leave an incomplete destination; do not publish recovery metadata.
+//
+// A destination inside a Data Home enabled with EnableHomeEncryption is
+// encrypted under the Home's key.
 func BackupIntoEmpty(ctx context.Context, source *sql.Conn, destination string) error {
+	if key, inside := homeKey(destination); inside {
+		return BackupIntoEmptyEncrypted(ctx, source, destination, key)
+	}
 	return backupIntoEmpty(ctx, source, destination, nil)
 }
 

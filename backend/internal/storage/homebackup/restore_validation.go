@@ -72,7 +72,7 @@ func validateRestoreCopyWith(ctx context.Context, dataRoot, snapshot string, hom
 	if err != nil {
 		return result, failure("BACKUP_HOME_UNAVAILABLE")
 	}
-	observed, mp := datahome.ParseMarkerForDocumentMigration(raw)
+	observed, mp := datahome.ParseMarker(raw)
 	if mp != nil || observed == nil || *observed != home {
 		return result, failure("BACKUP_RESTORE_HOME_CHANGED")
 	}
@@ -101,7 +101,7 @@ func validateRestoreCopyWith(ctx context.Context, dataRoot, snapshot string, hom
 			problem = failure("BACKUP_SNAPSHOT_CLOSE_FAILED")
 		}
 	}()
-	physical := Manifest{FormatVersion: FormatVersion, DataHomeFormatVersion: home.FormatVersion, DataHomeID: home.DataHomeID, DataHomeChannel: home.Channel, Files: []File{}}
+	physical := Manifest{FormatVersion: archiveFormat(home.FormatVersion), DataHomeFormatVersion: home.FormatVersion, DataHomeID: home.DataHomeID, DataHomeChannel: home.Channel, Files: []File{}}
 	normalized := physical
 	normalized.Files = []File{}
 	for _, file := range before.Files {

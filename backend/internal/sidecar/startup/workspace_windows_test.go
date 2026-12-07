@@ -148,8 +148,16 @@ func TestNativeOpenAdmissionAndPrivateSchemaRefusalsPreserveState(t *testing.T) 
 			writeFixture(t, root, datahome.MarkerPath, `{"application":"CareerHub","format_version":1,"channel":"dev"}`)
 		}, "DATA_HOME_MIGRATION_REQUIRED"},
 		{"newer", func(t *testing.T, root string) {
-			writeFixture(t, root, datahome.MarkerPath, `{"application":"CareerHub","format_version":3,"channel":"dev"}`)
+			writeFixture(t, root, datahome.MarkerPath, `{"application":"CareerHub","format_version":4,"channel":"dev"}`)
 		}, "DATA_HOME_NEWER_THAN_APP"},
+		{"locked", func(t *testing.T, root string) {
+			// An encrypted Home is refused until this process unlocks it.
+			raw, e := datahome.MarkerBytesFor("dev", "dh_0123456789abcdef0123456789abcdef", datahome.EncryptedFormatVersion)
+			if e != nil {
+				t.Fatal(e.Code)
+			}
+			writeFixture(t, root, datahome.MarkerPath, string(raw))
+		}, "DATA_HOME_LOCKED"},
 		{"invalid_marker", func(t *testing.T, root string) { writeFixture(t, root, datahome.MarkerPath, "invalid") }, "INVALID_DATA_HOME"},
 		{"private_schema", func(t *testing.T, root string) {
 			writeFixture(t, root, catalogstore.CustomSkillsPath, "[malformed custom")

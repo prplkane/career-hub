@@ -151,6 +151,18 @@ func (r *Root) attachSealing(components []string) *Error {
 	return nil
 }
 
+// SealingRequired reports whether r lies inside a Home this process sealed
+// with SealingRequireSealed and still holds the key for. Data Home admission
+// admits an encrypted Home only through such a Root.
+func (r *Root) SealingRequired() bool {
+	if r == nil || r.seal == nil || r.seal.mode != SealingRequireSealed {
+		return false
+	}
+	r.seal.mu.RLock()
+	defer r.seal.mu.RUnlock()
+	return r.seal.key != nil
+}
+
 // SealedHomePath reports whether a Home-relative path is sealed by the active
 // rule. The backup layer uses it to unseal a staged or archived copy by the
 // path it has in the Home, not where the copy sits.

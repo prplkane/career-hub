@@ -16,12 +16,14 @@ import (
 	"careerhub.local/backend/internal/sidecar/readonly"
 	sidecar "careerhub.local/backend/internal/sidecar/runtime"
 	"careerhub.local/backend/internal/sidecar/startup"
+	"careerhub.local/backend/internal/storage/homevault"
 )
 
 func prepare(ctx context.Context, start protocol.StartRecord) (sidecar.Prepared, error) {
 	if err := ctx.Err(); err != nil {
 		return sidecar.Prepared{}, err
 	}
+	unlockForProcess(start)
 	workspace, err := readonly.OpenForProcess(start)
 	if err != nil {
 		if typed, ok := err.(*readonly.Error); ok {
@@ -40,6 +42,7 @@ func prepareBootstrap(ctx context.Context, start protocol.StartRecord) (sidecar.
 }
 
 func prepareBootstrapWithOrigins(ctx context.Context, start protocol.StartRecord, origins []string) (sidecar.Prepared, error) {
+	unlockForProcess(start)
 	workspace, err := startup.OpenForProcess(ctx, start)
 	if err != nil {
 		if typed, ok := err.(*startup.Error); ok {
@@ -51,6 +54,13 @@ func prepareBootstrapWithOrigins(ctx context.Context, start protocol.StartRecord
 		return sidecar.Prepared{}, err
 	}
 	return preparedApplication(workspace, start, origins...), nil
+}
+
+// unlockForProcess unlocks an encrypted Data Home before the workspace opens
+// it. A Home that stays locked is refused by Data Home admission as
+// DATA_HOME_LOCKED; a plain or new Home is unaffected.
+func unlockForProcess(start protocol.StartRecord) {
+	_ = homevault.UnlockForProcess(start.DataRoot, start.Channel)
 }
 
 func preparedWorkspace(workspace *readonly.Workspace, sessionToken string) sidecar.Prepared {

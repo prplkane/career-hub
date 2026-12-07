@@ -117,8 +117,10 @@ func ParseManifest(raw []byte) (Manifest, *Error) {
 	if !ok || err != nil || (f != FormatVersion && f != EncryptedFormatVersion) {
 		return out, failure("BACKUP_FORMAT_UNSUPPORTED")
 	}
+	// Archive format 3 is an encrypted Home's, so its Home format is 3; a
+	// format 2 archive comes from a plain (format 2) Home.
 	version, ok := integer(fields["data_home_format_version"])
-	if !ok || version != 2 {
+	if !ok || !datahome.KnownFormat(int(version)) || archiveFormat(int(version)) != int(f) {
 		return out, failure("BACKUP_HOME_FORMAT_UNSUPPORTED")
 	}
 	id, idOK := fields["data_home_id"].(string)
@@ -126,7 +128,7 @@ func ParseManifest(raw []byte) (Manifest, *Error) {
 	if !idOK || !channelOK {
 		return out, failure("BACKUP_MANIFEST_INVALID")
 	}
-	if _, problem := datahome.MarkerBytes(channel, id); problem != nil {
+	if _, problem := datahome.MarkerBytesFor(channel, id, int(version)); problem != nil {
 		return out, failure("BACKUP_MANIFEST_INVALID")
 	}
 	var schema *int64
@@ -169,7 +171,7 @@ func ParseManifest(raw []byte) (Manifest, *Error) {
 		seen[key] = true
 		files = append(files, File{name, size, digest})
 	}
-	return Manifest{int(f), 2, id, channel, schema, files}, nil
+	return Manifest{int(f), int(version), id, channel, schema, files}, nil
 }
 
 // encoding/json replaces unpaired UTF-16 escapes. Refuse those instead of
@@ -227,4 +229,13 @@ func validJSONScalars(raw []byte) bool {
 		}
 	}
 	return true
+}
+
+// archiveFormat is the archive format that pairs with a Home format: an
+// encrypted Home's archives are format 3, a plain Home's format 2.
+func archiveFormat(homeFormat int) int {
+	if homeFormat == datahome.EncryptedFormatVersion {
+		return EncryptedFormatVersion
+	}
+	return FormatVersion
 }

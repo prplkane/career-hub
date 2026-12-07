@@ -123,6 +123,9 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 	if admissionProblem != nil {
 		return result, failure(admissionProblem.Code)
 	}
+	if p := request.Vault.matchHome(*home); p != nil {
+		return result, p
+	}
 	checkHome := func() *Error {
 		if ctx.Err() != nil {
 			return failure("BACKUP_CANCELED")
