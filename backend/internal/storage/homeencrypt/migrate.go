@@ -709,7 +709,10 @@ func finish(ctx context.Context, request Request, j journal) (result Result, pro
 		if removed, e := root.RemoveFile(JournalPath, raw); e != nil || !removed {
 			return failure("ENCRYPTION_JOURNAL_UNREMOVED")
 		}
-		result = Result{BackupRelativePath: j.Backup.Path, Remainders: s.remainders}
+		result = Result{BackupRelativePath: j.Backup.Path, Remainders: []string{}}
+		for _, file := range s.remainders {
+			result.Remainders = append(result.Remainders, file.path)
+		}
 		return nil
 	})
 	if problem != nil {

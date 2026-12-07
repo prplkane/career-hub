@@ -7,8 +7,10 @@ import (
 	"careerhub.local/backend/internal/sidecar/readonly"
 	"careerhub.local/backend/internal/storage/datahome"
 	"careerhub.local/backend/internal/storage/homebackup"
+	"careerhub.local/backend/internal/storage/homevault"
 	"careerhub.local/backend/internal/storage/runtimepaths"
 	"careerhub.local/backend/internal/storage/secretstore"
+	"careerhub.local/backend/internal/storage/vaultkey"
 )
 
 // CreateBackupForProcess is a dedicated maintenance entry: the parent must stop
@@ -16,10 +18,29 @@ import (
 // obtain explicit legacy/file-writer quiescence confirmation. ClaimForProcess
 // lasts until OS process exit; it is not exclusion of old Python/CLI writers.
 func CreateBackupForProcess(ctx context.Context, request protocol.BackupCreateRequest) (homebackup.CreationResult, error) {
-	return createBackupForProcess(ctx, request, secretstore.NewWindowsBackend)
+	return createBackupForProcess(ctx, request, secretstore.NewWindowsBackend, processVault)
 }
 
-func createBackupForProcess(ctx context.Context, request protocol.BackupCreateRequest, factory func() (secretstore.Backend, error)) (out homebackup.CreationResult, problem error) {
+// vaultSource returns the vault of the Home this process unlocked, or nil for
+// a plain Home. The vault stays owned by whoever unlocked it.
+type vaultSource func() *vaultkey.Vault
+
+func processVault() *vaultkey.Vault { return homevault.Process().Vault() }
+
+// backupVault derives the backup keys of an unlocked encrypted Home. A plain
+// Home gets nil; homebackup refuses a vault that does not fit the Home.
+func backupVault(source vaultSource) (*homebackup.Vault, *homebackup.Error) {
+	if source == nil {
+		return nil, nil
+	}
+	unlocked := source()
+	if unlocked == nil {
+		return nil, nil
+	}
+	return homebackup.NewVault(unlocked)
+}
+
+func createBackupForProcess(ctx context.Context, request protocol.BackupCreateRequest, factory func() (secretstore.Backend, error), source vaultSource) (out homebackup.CreationResult, problem error) {
 	out.SnapshotNamespace = runtimepaths.DirectoryNotCreated
 	out.LastStagedFile = runtimepaths.StreamPublication{Outcome: runtimepaths.FileNotPublished, CleanupConfirmed: true}
 	out.ArchivePublication = out.LastStagedFile
@@ -59,9 +80,14 @@ func createBackupForProcess(ctx context.Context, request protocol.BackupCreateRe
 	if err != nil || secretstore.IsNilBackend(backend) {
 		return out, &homebackup.Error{Code: "BACKUP_DOCUMENT_KEY_UNAVAILABLE"}
 	}
+	vault, p := backupVault(source)
+	if p != nil {
+		return out, p
+	}
+	defer vault.Forget()
 	result, p := homebackup.CreateOwned(ctx, homebackup.CreateRequest{
 		DataRoot: request.Start.DataRoot, Channel: request.Start.Channel, ConfirmWritersStopped: true,
-		ArchiveRelativePath: request.ArchiveRelativePath, IncludeRoots: request.IncludeRoots,
+		ArchiveRelativePath: request.ArchiveRelativePath, IncludeRoots: request.IncludeRoots, Vault: vault,
 	}, backend)
 	if p != nil {
 		return result, p

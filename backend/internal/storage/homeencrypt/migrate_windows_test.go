@@ -148,6 +148,7 @@ func TestMigrationTrimsAnOversizedLog(t *testing.T) {
 	runHelper(t, home, slots, "prepare")
 	runHelper(t, home, slots, "migrate")
 	runHelper(t, home, slots, "check-big-log")
+	runHelper(t, home, slots, "remainders-older-log")
 }
 
 func TestMigrationRecoversFromEveryStep(t *testing.T) {
@@ -284,6 +285,14 @@ func TestEncryptionHelper(t *testing.T) {
 		wantFile(t, home, JournalPath)
 	case "backup-roundtrip":
 		backupRoundTrip(t, ctx, home, slots)
+	case "remainders-before-backup", "remainders-damaged-backup", "remainders-remove", "remainders-plain-restore", "remainders-older-log":
+		remainderStep(t, ctx, home, slots, request, mode)
+	case "plain-restore":
+		plainRestore(t, ctx, home)
+	case "migrate-only":
+		if _, p := migrate(true, manager.Unlock); p != nil {
+			t.Fatal("migrate", p)
+		}
 	case "refuse-unconfirmed":
 		wantRefusal(t, home, func() *Error { _, p := migrate(false, manager.Unlock); return p }, "ENCRYPTION_RECOVERY_KEY_CONFIRMATION_REQUIRED")
 	case "refuse-unprepared":

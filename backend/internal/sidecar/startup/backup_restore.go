@@ -16,10 +16,10 @@ import (
 // confirmation about legacy/file writers before dispatch; ownership ends only
 // at process exit. No schema initialization, listener or mail work occurs here.
 func RunBackupRestoreForProcess(ctx context.Context, request protocol.BackupRestoreRequest) (homebackup.RestoreResult, error) {
-	return runBackupRestoreForProcess(ctx, request, secretstore.NewWindowsBackend)
+	return runBackupRestoreForProcess(ctx, request, secretstore.NewWindowsBackend, processVault)
 }
 
-func runBackupRestoreForProcess(ctx context.Context, request protocol.BackupRestoreRequest, factory func() (secretstore.Backend, error)) (out homebackup.RestoreResult, problem error) {
+func runBackupRestoreForProcess(ctx context.Context, request protocol.BackupRestoreRequest, factory func() (secretstore.Backend, error), source vaultSource) (out homebackup.RestoreResult, problem error) {
 	out = homebackup.UnstartedRestoreResult()
 	if ctx == nil || ctx.Err() != nil {
 		return out, fail("DATA_HOME_STARTUP_CANCELLED")
@@ -71,11 +71,15 @@ func runBackupRestoreForProcess(ctx context.Context, request protocol.BackupRest
 	}
 	// Factory construction is stateless; RecoverOwned checks scope/journal
 	// evidence before any key read. Neither domain owner writes/deletes keys.
-	var p *homebackup.Error
+	vault, p := backupVault(source)
+	if p != nil {
+		return out, p
+	}
+	defer vault.Forget()
 	if request.Command == protocol.BackupRestoreRecoverCommand {
-		out, p = homebackup.RecoverOwned(ctx, homebackup.RecoverRequest{DataRoot: request.Start.DataRoot, Channel: request.Start.Channel, ConfirmWritersStopped: true}, backend)
+		out, p = homebackup.RecoverOwned(ctx, homebackup.RecoverRequest{DataRoot: request.Start.DataRoot, Channel: request.Start.Channel, ConfirmWritersStopped: true, Vault: vault}, backend)
 	} else {
-		out, p = homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: request.Start.DataRoot, Channel: request.Start.Channel, ArchiveRelativePath: request.ArchiveRelativePath, ConfirmWritersStopped: true}, backend)
+		out, p = homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: request.Start.DataRoot, Channel: request.Start.Channel, ArchiveRelativePath: request.ArchiveRelativePath, ConfirmWritersStopped: true, Vault: vault}, backend)
 	}
 	if p != nil {
 		return out, p

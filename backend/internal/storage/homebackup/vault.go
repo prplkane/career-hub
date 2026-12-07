@@ -94,6 +94,10 @@ func (v *Vault) matchHome(home datahome.Info) *Error {
 	return nil
 }
 
+// MatchHome reports whether v fits home: an encrypted Home needs the vault of
+// its own Data Home, a plain Home needs none.
+func (v *Vault) MatchHome(home datahome.Info) *Error { return v.matchHome(home) }
+
 func (*Vault) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "[backup vault]") }
 
 func (v *Vault) databaseKey() *sqlitestore.DatabaseKey {

@@ -120,7 +120,7 @@ func TestBackupMaintenanceNativeHelper(t *testing.T) {
 			return nil, errors.New("private backend prose")
 		}
 		return backend, nil
-	})
+	}, nil)
 	success := mode == "success" || mode == "partial" || mode == "documents"
 	if (err == nil) != success {
 		t.Fatal(result, err)

@@ -181,6 +181,20 @@ func TestBackupRestoreLegacyRefusalProjection(t *testing.T) {
 	}
 }
 
+// An encrypted Home's refusals are definite: they must not reach the app as
+// an unconfirmed outcome.
+func TestEncryptionRefusalsReachTheApp(t *testing.T) {
+	for _, code := range []string{"BACKUP_AUTHENTICATION_FAILED", "BACKUP_ENCRYPTION_REQUIRED", "BACKUP_PAYLOAD_NOT_SEALED",
+		"BACKUP_PAYLOAD_SEAL_INVALID", "BACKUP_VAULT_MISMATCH", "BACKUP_VAULT_REQUIRED"} {
+		if got := backupCreateCode(&homebackup.Error{Code: code}); got != code {
+			t.Errorf("backup: %s became %s", code, got)
+		}
+		if got := backupRestoreCode(&homebackup.Error{Code: code}); got != code {
+			t.Errorf("restore: %s became %s", code, got)
+		}
+	}
+}
+
 func TestBackupRestoreCleanupPreservesCommit(t *testing.T) {
 	for _, command := range []string{protocol.BackupRestoreCommand, protocol.BackupRestoreRecoverCommand} {
 		for _, mode := range []string{"unstarted", "unknown", "removed-file", "unknown-file", "removed-root", "invalid-count", "invalid-complete"} {

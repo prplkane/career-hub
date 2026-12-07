@@ -26,7 +26,7 @@ type survey struct {
 	database   *homeFile
 	companions []homeFile
 	foreign    []string
-	remainders []string
+	remainders []homeFile
 }
 
 // surveyHome walks the Home root. documents/ is not entered: it is plain-class
@@ -75,7 +75,7 @@ func surveyHome(ctx context.Context, root *runtimepaths.Root) (*survey, *Error) 
 			case classForeign:
 				s.foreign = append(s.foreign, name)
 			case classRemainder:
-				s.remainders = append(s.remainders, name)
+				s.remainders = append(s.remainders, file)
 			}
 		}
 		return nil
