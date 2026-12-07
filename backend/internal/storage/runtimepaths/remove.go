@@ -50,14 +50,14 @@ func (r *Root) removeFile(relative string, expected []byte, remove func(*os.Root
 	if seal != nil {
 		limit += int64(sealedfile.Overhead)
 	}
-	identity, e := readReplacementBytes(checked, checked.info, expected, seal, limit)
+	identity, e := readReplacementBytes(checked, checked.info, replaceExpectation{content: expected}, seal, limit)
 	if e != nil {
 		return false, e
 	}
 	if e = replacementBindings(checked, bindings); e != nil {
 		return false, e
 	}
-	if _, e = readReplacementBytes(checked, identity, expected, seal, limit); e != nil {
+	if _, e = readReplacementBytes(checked, identity, replaceExpectation{content: expected}, seal, limit); e != nil {
 		return false, e
 	}
 	if e = replacementBindings(checked, bindings); e != nil {

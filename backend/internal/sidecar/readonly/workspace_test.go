@@ -334,6 +334,7 @@ func TestLaterIdentityChannelAndRecoveryChangesBlockReads(t *testing.T) {
 		{"invalid", datahome.MarkerPath, "invalid", "INVALID_DATA_HOME"},
 		{"document", datahome.DocumentRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED"},
 		{"restore", datahome.RestoreRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED"},
+		{"encryption", datahome.EncryptionRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base, start := fixture(t)

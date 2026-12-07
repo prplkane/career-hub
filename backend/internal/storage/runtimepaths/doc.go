@@ -45,9 +45,10 @@
 // limits. The plain set stays unsealed: the Home marker and vault key state
 // (read before unlocking), the agent connection file, documents/ (which has
 // its own encryption) and SQLite databases with their journals (encrypted by
-// the database layer). Backup areas hold stored bytes and are plain too: the
-// restore journal, backup and restore staging under .career_hub_staging,
-// backups/restore-recovery and every backups ZIP. SealedHomePath classifies a
+// the database layer), and the encryption journal. Backup areas hold stored
+// bytes and are plain too: the restore journal, backup and restore staging
+// under .career_hub_staging, backups/restore-recovery, the document migration's
+// copies under backups/document-encryption-migration and every backups ZIP. SealedHomePath classifies a
 // Home-relative path the same way. SealingRequireSealed refuses plaintext in a
 // sealed path; SealingAcceptPlaintext reads it, for migrating a plain Home.
 // Disabling clears the key, and Roots still open then fail closed. Paths are

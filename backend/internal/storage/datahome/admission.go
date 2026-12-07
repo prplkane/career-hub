@@ -15,6 +15,7 @@ const (
 	MarkerPath                  = ".career_hub_data_home.json"
 	DocumentRecoveryPath        = "backups/document-encryption-migration/active.json"
 	RestoreRecoveryPath         = ".career_hub_restore_journal.json"
+	EncryptionRecoveryPath      = runtimepaths.EncryptionJournalFile
 	RegistryRecoveryPath        = ".career_hub_registry_transaction.json"
 	EvidenceRecoveryPath        = ".career_hub_evidence_transaction.json"
 	DiscoveryRecoveryPath       = ".career_hub_discovery_transaction.json"
@@ -63,6 +64,7 @@ const (
 
 	RecoveryDocumentMigration RecoveryKind = "document_migration"
 	RecoveryRestore           RecoveryKind = "restore"
+	RecoveryEncryption        RecoveryKind = "encryption"
 	RecoveryRegistry          RecoveryKind = "registry"
 	RecoveryEvidence          RecoveryKind = "evidence"
 	RecoveryDiscovery         RecoveryKind = "discovery"
@@ -91,6 +93,8 @@ type recoverySentinel struct {
 var orderedRecoverySentinels = [...]recoverySentinel{
 	{RecoveryDocumentMigration, DocumentRecoveryPath, false},
 	{RecoveryRestore, RestoreRecoveryPath, false},
+	// A plain Home being encrypted. Only its own owner finishes it.
+	{RecoveryEncryption, EncryptionRecoveryPath, false},
 	{RecoveryRegistry, RegistryRecoveryPath, true},
 	{RecoveryEvidence, EvidenceRecoveryPath, true},
 	{RecoveryDiscovery, DiscoveryRecoveryPath, true},

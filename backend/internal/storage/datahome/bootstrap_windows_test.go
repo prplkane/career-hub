@@ -291,7 +291,7 @@ func TestBootstrapRefusesUnsafeAdmissionBeforeMutation(t *testing.T) {
 			}
 		})
 	}
-	for _, sentinel := range []string{DocumentRecoveryPath, RestoreRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath} {
+	for _, sentinel := range []string{DocumentRecoveryPath, RestoreRecoveryPath, EncryptionRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath} {
 		root := filepath.Join(t.TempDir(), "home")
 		bootstrapFixtureWrite(t, root, MarkerPath, canonical)
 		bootstrapFixtureWrite(t, root, sentinel, []byte("opaque"))

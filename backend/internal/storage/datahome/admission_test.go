@@ -184,7 +184,7 @@ func TestRecoveryClassificationPreservesAdmissionErrors(t *testing.T) {
 
 func TestAdmissionOrderNoJournalReads(t *testing.T) {
 	wrong := "dev"
-	ordered := []string{DocumentRecoveryPath, RestoreRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath}
+	ordered := []string{DocumentRecoveryPath, RestoreRecoveryPath, EncryptionRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath}
 	for _, sentinel := range append(append([]string{}, ordered...), "") {
 		r := &fakeReader{marker: []byte(validMarker), present: true, sentinel: sentinel}
 		info, e := inspect(r, &wrong)
@@ -283,7 +283,7 @@ func TestNativeReadOnlyAdmissionAndDirectorySentinels(t *testing.T) {
 	if e != nil || len(entries) != 1 {
 		t.Fatal("admission bootstrapped files")
 	}
-	for _, sentinel := range []string{DocumentRecoveryPath, RestoreRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath} {
+	for _, sentinel := range []string{DocumentRecoveryPath, RestoreRecoveryPath, EncryptionRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath} {
 		fixture, e := filepath.EvalSymlinks(t.TempDir())
 		if e != nil {
 			t.Fatal(e)

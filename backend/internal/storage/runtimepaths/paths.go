@@ -335,6 +335,11 @@ func (r *Root) ReadSingleLinkFile(relative string, limit int64) ([]byte, bool, *
 	return r.readFileChecked(relative, limit, MaxReadBytes, true)
 }
 
+// ReadSingleLinkObjectFile is ReadSingleLinkFile up to MaxObjectReadBytes.
+func (r *Root) ReadSingleLinkObjectFile(relative string, limit int64) ([]byte, bool, *Error) {
+	return r.readFileChecked(relative, limit, MaxObjectReadBytes, true)
+}
+
 func (r *Root) readFileChecked(relative string, limit, ceiling int64, singleLink bool) (content []byte, present bool, problem *Error) {
 	if r == nil {
 		return nil, false, failure("ROOT_CLOSED")

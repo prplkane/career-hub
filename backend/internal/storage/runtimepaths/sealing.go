@@ -37,6 +37,9 @@ const (
 	// double-seal sealed files and break the stored-bytes digests that backups
 	// verify; the backup layer unseals copies explicitly.
 	RestoreJournalFile = ".career_hub_restore_journal.json"
+	// EncryptionJournalFile records a pending migration of a plain Home to an
+	// encrypted one. It stays plain: it is read before the vault is unlocked.
+	EncryptionJournalFile = ".career_hub_encryption_journal.json"
 )
 
 // storedBytesAreas are Home-relative folders whose files are stored bytes.
@@ -44,6 +47,9 @@ var storedBytesAreas = [][]string{
 	{".career_hub_staging", "backups"},
 	{".career_hub_staging", "restores"},
 	{"backups", "restore-recovery"},
+	// Copies the format 1 to 2 document migration kept of documents trees.
+	// They are older plaintext, listed for removal, never read again.
+	{"backups", "document-encryption-migration"},
 }
 
 // sealing is the process's active file sealing for one Data Home. It is
@@ -179,12 +185,12 @@ func SealedHomePath(relative string) (bool, *Error) {
 // unlocking; the agent connection file; documents/, which has its own
 // authenticated encryption; SQLite databases with their journals, which the
 // database layer encrypts; and the backup stored-bytes areas, archives under
-// backups/ and the restore journal.
+// backups/, the restore journal and the encryption journal.
 func sealedPath(parts []string) bool {
 	if len(parts) == 0 {
 		return false
 	}
-	if len(parts) == 1 && (parts[0] == MarkerFile || parts[0] == VaultKeyStateFile || parts[0] == RestoreJournalFile) {
+	if len(parts) == 1 && (parts[0] == MarkerFile || parts[0] == VaultKeyStateFile || parts[0] == RestoreJournalFile || parts[0] == EncryptionJournalFile) {
 		return false
 	}
 	if strings.Join(parts, "/") == AgentConnectionFile {
