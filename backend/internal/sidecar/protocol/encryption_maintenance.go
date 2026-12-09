@@ -34,12 +34,14 @@ const (
 )
 
 // EncryptionRequest is one encryption maintenance command. RecoveryKeySavedFor
-// is set for migrate, Offset for the remainder list (the page starts at that
-// item) and Remove for remainder removal.
+// is set for migrate, DropOlderLogLines for recover (the owner chose to finish
+// without the backup holding the legacy log's older lines), Offset for the
+// remainder list (the page starts at that item) and Remove for removal.
 type EncryptionRequest struct {
 	Command             string
 	Start               StartRecord
 	RecoveryKeySavedFor string
+	DropOlderLogLines   bool
 	Offset              int
 	Remove              []string
 }
@@ -70,6 +72,10 @@ func ParseEncryptionMaintenance(payload map[string]any, paths PathOptions) (Encr
 		if _, present := payload["offset"]; present {
 			fields = append(fields, "offset")
 		}
+	case EncryptionRecoverCommand:
+		if _, present := payload["confirm_drop_older_log_lines"]; present {
+			fields = append(fields, "confirm_drop_older_log_lines")
+		}
 	}
 	if !exactFields(payload, fields...) {
 		return request, failure("SIDECAR_RECORD_INVALID_FIELDS")
@@ -90,6 +96,14 @@ func ParseEncryptionMaintenance(payload map[string]any, paths PathOptions) (Encr
 			return EncryptionRequest{}, failure("SIDECAR_MAINTENANCE_CONFIRMATION_INVALID")
 		}
 		request.RecoveryKeySavedFor = keyID
+	case EncryptionRecoverCommand:
+		// Present only as the owner's explicit choice.
+		if raw, present := payload["confirm_drop_older_log_lines"]; present {
+			if confirmed, ok := raw.(bool); !ok || !confirmed {
+				return EncryptionRequest{}, failure("SIDECAR_MAINTENANCE_CONFIRMATION_INVALID")
+			}
+			request.DropOlderLogLines = true
+		}
 	case EncryptionRemaindersCommand:
 		if raw, present := payload["offset"]; present {
 			offset, ok := boundedInteger(raw, maxRemainderOffset)

@@ -144,6 +144,9 @@ func TestRecoveryKeepsTheLogWithoutItsBackup(t *testing.T) {
 	runHelper(t, home, slots, "crash-after_journal")
 	runHelper(t, home, slots, "delete-backup")
 	runHelper(t, home, slots, "recover-without-backup")
+	// The owner may choose to finish anyway and lose the older lines.
+	runHelper(t, home, slots, "recover-dropping-older-lines")
+	runHelper(t, home, slots, "check-big-log-dropped")
 }
 
 func TestMigrationTrimsAnOversizedLog(t *testing.T) {
@@ -286,10 +289,14 @@ func TestEncryptionHelper(t *testing.T) {
 		if _, p := migrate(true, manager.Unlock); p == nil {
 			t.Fatal("a second migration started over a pending one")
 		}
-	case "check", "check-big-log", "check-wal":
+	case "recover-dropping-older-lines":
+		if _, p := Recover(ctx, RecoverRequest{Request: request, DropOlderLogLines: true}, manager.Unlock); p != nil {
+			t.Fatal("recover dropping older lines", p)
+		}
+	case "check", "check-big-log", "check-big-log-dropped", "check-wal":
 		checkEncrypted(t, ctx, home, slots, mode)
 	case "recover-without-backup":
-		if _, p := Recover(ctx, request, manager.Unlock); p == nil || p.Code != "ENCRYPTION_BACKUP_MISSING" {
+		if _, p := Recover(ctx, RecoverRequest{Request: request}, manager.Unlock); p == nil || p.Code != "ENCRYPTION_BACKUP_MISSING" {
 			t.Fatal("log cut without its backup", p)
 		}
 		if !bytes.Equal(onDisk(t, home, legacyLogPath), bigLogContent()) {
@@ -461,7 +468,7 @@ func recoverPending(t *testing.T, ctx context.Context, home string, request Requ
 		t.Fatal(p)
 	}
 	if info.FormatVersion != datahome.EncryptedFormatVersion {
-		return Recover(ctx, request, manager.Unlock)
+		return Recover(ctx, RecoverRequest{Request: request}, manager.Unlock)
 	}
 	// Marked encrypted: the process unlocks the Home first, as at startup.
 	unlocked, q := homevault.Unlock(home, "stable", func() (vaultkey.Backend, error) { return fileSlots{os.Getenv("CH_ENCRYPT_SLOTS")}, nil })
@@ -469,7 +476,7 @@ func recoverPending(t *testing.T, ctx context.Context, home string, request Requ
 		t.Fatal(q)
 	}
 	defer unlocked.Lock()
-	return Recover(ctx, request, nil)
+	return Recover(ctx, RecoverRequest{Request: request}, nil)
 }
 
 func seedPlainHome(t *testing.T, ctx context.Context, home, mode string) {
@@ -632,7 +639,7 @@ func wantResult(t *testing.T, home string, result Result) {
 // compares every file and the database with what was seeded.
 func checkEncrypted(t *testing.T, ctx context.Context, home string, slots fileSlots, mode string) {
 	t.Helper()
-	bigLog := mode == "check-big-log"
+	bigLog := mode == "check-big-log" || mode == "check-big-log-dropped"
 	wantNoFile(t, home, tornStage)
 	wantNoFile(t, home, JournalPath)
 	wantNoFile(t, home, stagedDatabasePath)
@@ -721,6 +728,13 @@ func checkEncrypted(t *testing.T, ctx context.Context, home string, slots fileSl
 	var version int
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 1 {
 		t.Fatal("schema version", version, err)
+	}
+	if mode == "check-big-log-dropped" {
+		// The owner finished without the backup; recovery wrote none.
+		if backups, err := filepath.Glob(filepath.Join(home, "backups", "pre-encryption-*.zip")); err != nil || len(backups) != 0 {
+			t.Fatal("backup after dropping older lines", backups, err)
+		}
+		return
 	}
 	// The plain pre-migration backup holds the whole log as it was.
 	backups, err := filepath.Glob(filepath.Join(home, "backups", "pre-encryption-*.zip"))

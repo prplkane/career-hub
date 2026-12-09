@@ -67,6 +67,28 @@ func TestEncryptionMaintenanceValidation(t *testing.T) {
 		_, err := ParseEncryptionMaintenance(p, PathOptions{Style: Windows})
 		requireCode(t, err, "SIDECAR_MAINTENANCE_CONFIRMATION_INVALID")
 	}
+	// Recover may carry the owner's choice to drop the log's older lines:
+	// only as true, and only on recover.
+	p = encryptionPayload(EncryptionRecoverCommand)
+	p["confirm_drop_older_log_lines"] = true
+	got, err := ParseEncryptionMaintenance(p, PathOptions{Style: Windows})
+	requireCode(t, err, "")
+	if !got.DropOlderLogLines {
+		t.Fatal("drop choice lost")
+	}
+	if got, err = ParseEncryptionMaintenance(encryptionPayload(EncryptionRecoverCommand), PathOptions{Style: Windows}); err != nil || got.DropOlderLogLines {
+		t.Fatal("drop choice without asking", err)
+	}
+	for _, value := range []any{false, nil, "true", 1} {
+		p = encryptionPayload(EncryptionRecoverCommand)
+		p["confirm_drop_older_log_lines"] = value
+		_, err = ParseEncryptionMaintenance(p, PathOptions{Style: Windows})
+		requireCode(t, err, "SIDECAR_MAINTENANCE_CONFIRMATION_INVALID")
+	}
+	p = encryptionPayload(EncryptionMigrateCommand)
+	p["confirm_drop_older_log_lines"] = true
+	_, err = ParseEncryptionMaintenance(p, PathOptions{Style: Windows})
+	requireCode(t, err, "SIDECAR_RECORD_INVALID_FIELDS")
 	// The remainder list may start a page at an offset; only it may.
 	for _, offset := range []any{json.Number("0"), json.Number("35"), 70} {
 		p := encryptionPayload(EncryptionRemaindersCommand)
@@ -87,7 +109,7 @@ func TestEncryptionMaintenanceValidation(t *testing.T) {
 	p["offset"] = 0
 	_, err = ParseEncryptionMaintenance(p, PathOptions{Style: Windows})
 	requireCode(t, err, "SIDECAR_RECORD_INVALID_FIELDS")
-	got, err := ParseEncryptionMaintenance(encryptionPayload(EncryptionMigrateCommand), PathOptions{Style: Windows})
+	got, err = ParseEncryptionMaintenance(encryptionPayload(EncryptionMigrateCommand), PathOptions{Style: Windows})
 	requireCode(t, err, "")
 	if got.RecoveryKeySavedFor != "vk_"+strings.Repeat("a", 32) {
 		t.Fatal(got)

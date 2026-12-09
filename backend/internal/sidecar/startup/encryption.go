@@ -91,7 +91,7 @@ func runEncryptionForProcess(ctx context.Context, request protocol.EncryptionReq
 			}
 			out.Result = result
 		default:
-			result, p := homeencrypt.Recover(ctx, home, manager.Unlock)
+			result, p := homeencrypt.Recover(ctx, homeencrypt.RecoverRequest{Request: home, DropOlderLogLines: request.DropOlderLogLines}, manager.Unlock)
 			if p != nil {
 				return out, p
 			}

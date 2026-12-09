@@ -60,6 +60,16 @@ type MigrateRequest struct {
 	RecoveryKeySavedFor string
 }
 
+// RecoverRequest finishes an interrupted migration. A migration that cuts the
+// legacy log to its newest lines needs the plain pre-migration backup the
+// journal names, which holds the older lines; recovery refuses without it
+// (ENCRYPTION_BACKUP_MISSING). DropOlderLogLines is the owner's choice to
+// finish anyway and lose those older lines.
+type RecoverRequest struct {
+	Request
+	DropOlderLogLines bool
+}
+
 // Prepared is what Prepare returns: the recovery key, shown to the owner
 // once, and the id of the vault key it opens.
 type Prepared struct {

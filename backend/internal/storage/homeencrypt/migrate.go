@@ -329,7 +329,8 @@ func makeBackup(ctx context.Context, root *runtimepaths.Root, request Request, h
 // opens the journal's vault through unlock and rolls forward. On a Home
 // already marked encrypted, which this process must have unlocked, every
 // file was already converted and checked: it checks again and commits.
-func Recover(ctx context.Context, request Request, unlock Unlock) (result Result, problem *Error) {
+func Recover(ctx context.Context, recovery RecoverRequest, unlock Unlock) (result Result, problem *Error) {
+	request := recovery.Request
 	if ctx == nil || ctx.Err() != nil {
 		return result, failure("ENCRYPTION_CANCELED")
 	}
@@ -360,6 +361,7 @@ func Recover(ctx context.Context, request Request, unlock Unlock) (result Result
 	if state.KeyID != j.KeyID {
 		return result, failure("ENCRYPTION_VAULT_MISMATCH")
 	}
+	j.dropOlderLines = recovery.DropOlderLogLines
 	vault, p := unlockState(unlock, state)
 	if p != nil {
 		return result, p
@@ -656,7 +658,7 @@ func sealFiles(ctx context.Context, root *runtimepaths.Root, j journal) *Error {
 func trimLog(ctx context.Context, root *runtimepaths.Root, j journal) *Error {
 	trim := *j.Log
 	size, digest, p := digestStored(ctx, root, j.Backup.Path)
-	if p != nil || size != j.Backup.Size || digest != j.Backup.SHA256 {
+	if (p != nil || size != j.Backup.Size || digest != j.Backup.SHA256) && !j.dropOlderLines {
 		return failure("ENCRYPTION_BACKUP_MISSING")
 	}
 	tail, size, p := readStored(ctx, root, legacyLogPath, trim.KeepFrom, trim.Size-trim.KeepFrom)

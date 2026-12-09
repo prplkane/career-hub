@@ -28,6 +28,10 @@ type journal struct {
 	KeyID      string     `json:"key_id"`
 	Backup     storedFile `json:"backup"`
 	Log        *logTrim   `json:"log"`
+
+	// dropOlderLines is the owner's choice, for this recovery only, to cut
+	// the log without the backup that holds its older lines.
+	dropOlderLines bool
 }
 
 type storedFile struct {
