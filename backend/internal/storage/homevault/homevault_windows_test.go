@@ -206,3 +206,73 @@ func mustFail(home *Unlocked, p *Error) *Error {
 	}
 	return p
 }
+
+// otherVault creates a vault for homeID in a scratch folder, outside any Home.
+func otherVault(t *testing.T, homeID string) *vaultkey.Vault {
+	t.Helper()
+	manager, err := vaultkey.NewManager("stable", &memorySlots{values: map[string][]byte{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, recovery, err := manager.Create(homeID, func([]byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery.Forget()
+	return vault
+}
+
+func TestEnableTakesOnlyTheHomesOwnVault(t *testing.T) {
+	slots := &memorySlots{values: map[string][]byte{}}
+	dir, _ := encryptedHome(t, slots)
+	wantCode(t, mustFail(Enable(dir, otherVault(t, "dh_"+string(bytes.Repeat([]byte("e"), 32))))), "DATA_HOME_VAULT_MISMATCH")
+	// The same Home under a key its state does not name.
+	wantCode(t, mustFail(Enable(dir, otherVault(t, testHomeID))), "DATA_HOME_VAULT_MISMATCH")
+	wantCode(t, mustFail(Enable(t.TempDir(), otherVault(t, testHomeID))), "INVALID_DATA_HOME")
+
+	// A plain Home is enabled only while a migration's journal is there, and
+	// only under the key it was prepared with.
+	manager, err := vaultkey.NewManager("stable", slots, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, runtimepaths.VaultKeyStateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := vaultkey.ParseState(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker, p := datahome.MarkerBytes("stable", testHomeID)
+	if p != nil {
+		t.Fatal(p)
+	}
+	if err = os.WriteFile(filepath.Join(dir, datahome.MarkerPath), marker, 0600); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := manager.Unlock(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, mustFail(Enable(dir, vault)), "INVALID_DATA_HOME")
+	if err = os.WriteFile(filepath.Join(dir, runtimepaths.EncryptionJournalFile), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if vault, err = manager.Unlock(state); err != nil {
+		t.Fatal(err)
+	}
+	home, q := Enable(dir, vault)
+	if q != nil || home == nil {
+		t.Fatal("prepared plain Home", q)
+	}
+	home.Lock()
+	if err = os.Remove(filepath.Join(dir, runtimepaths.VaultKeyStateFile)); err != nil {
+		t.Fatal(err)
+	}
+	vault, err = manager.Unlock(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, mustFail(Enable(dir, vault)), "INVALID_DATA_HOME")
+}

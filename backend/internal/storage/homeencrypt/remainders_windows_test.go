@@ -28,7 +28,7 @@ const (
 
 // Fixture remainders as the owner is shown them, by kind.
 var fixtureRemainderItems = map[string]string{
-	"backups/old.zip": RemainderUnrecognisedArchive,
+	"backups/old.zip":                                   RemainderUnrecognisedArchive,
 	"backups/restore-recovery/restore_0123":             RemainderRestoreCopy,
 	".career_hub_staging/backups/0123":                  RemainderStaging,
 	"backups/document-encryption-migration/sec240_0123": RemainderDocumentCopy,
@@ -59,10 +59,10 @@ func TestRemaindersIncludeAPlainRestore(t *testing.T) {
 // done before encryption.
 func plainRestore(t *testing.T, ctx context.Context, home string) {
 	t.Helper()
-	if _, q := homebackup.CreateOwned(ctx, homebackup.CreateRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: plainArchive, ConfirmWritersStopped: true}, noDocumentKeys{t}); q != nil {
+	if _, q := homebackup.CreateOwned(ctx, homebackup.CreateRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: plainArchive, ConfirmWritersStopped: true}, documentKeys{t}); q != nil {
 		t.Fatal("plain backup", q)
 	}
-	if _, q := homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: plainArchive, ConfirmWritersStopped: true}, noDocumentKeys{t}); q != nil {
+	if _, q := homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: plainArchive, ConfirmWritersStopped: true}, documentKeys{t}); q != nil {
 		t.Fatal("plain restore", q)
 	}
 }
@@ -88,7 +88,7 @@ func remainderStep(t *testing.T, ctx context.Context, home string, slots fileSlo
 	case "remainders-before-backup":
 		// A partial encrypted export is not the fresh full backup the owner
 		// is promised before anything is deleted.
-		if _, q := homebackup.CreateOwned(ctx, homebackup.CreateRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: "backups/jobs-only.zip", IncludeRoots: []string{"jobs"}, ConfirmWritersStopped: true, Vault: vault}, noDocumentKeys{t}); q != nil {
+		if _, q := homebackup.CreateOwned(ctx, homebackup.CreateRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: "backups/jobs-only.zip", IncludeRoots: []string{"jobs"}, ConfirmWritersStopped: true, Vault: vault}, documentKeys{t}); q != nil {
 			t.Fatal("partial encrypted export", q)
 		}
 		listing := wantListing(t, ctx, request, vault, false, nil)
@@ -126,12 +126,24 @@ func remainderStep(t *testing.T, ctx context.Context, home string, slots fileSlo
 		// The restore made after encryption kept ciphertext: it is not listed.
 		wantRestoreFolders(t, home, 2)
 		remove := removals(listing.Remainders)
-		for i := range remove {
-			if remove[i].Path == "backups/old.zip" {
-				remove[i].Fingerprint = strings.Repeat("0", 64)
+		stale, unknown := "", strings.Repeat("0", 64)
+		for _, item := range listing.Remainders {
+			if item.Path == "backups/old.zip" {
+				stale = item.Fingerprint
 			}
 		}
-		remove = append(remove, Removal{Path: encryptedArchive, Fingerprint: strings.Repeat("0", 64)})
+		if stale == "" {
+			t.Fatal("old.zip not listed", listing.Remainders)
+		}
+		for _, bad := range [][]Removal{{{Fingerprint: "backups/old.zip"}}, {{Fingerprint: stale}, {Fingerprint: stale}}, {}} {
+			if _, p := RemoveRemainders(ctx, RemoveRequest{Request: request, Remove: bad}, vault); p == nil || p.Code != "ENCRYPTION_REQUEST_INVALID" {
+				t.Fatal("malformed removal", bad, p)
+			}
+		}
+		// old.zip changes after it was listed: its confirmation no longer
+		// names it.
+		writeRaw(t, home, "backups/old.zip", append(onDisk(t, home, "backups/old.zip"), 0))
+		remove = append(remove, Removal{Fingerprint: unknown})
 		result, p := RemoveRemainders(ctx, RemoveRequest{Request: request, Remove: remove}, vault)
 		if p != nil {
 			t.Fatal("remove", p)
@@ -139,16 +151,14 @@ func remainderStep(t *testing.T, ctx context.Context, home string, slots fileSlo
 		if len(result.Outcomes) != len(remove) {
 			t.Fatal("outcomes", result.Outcomes)
 		}
-		for _, outcome := range result.Outcomes {
-			want := ""
-			switch outcome.Path {
-			case "backups/old.zip":
-				want = "REMAINDER_CHANGED"
-			case encryptedArchive:
-				want = "REMAINDER_NOT_OFFERED"
+		for i, outcome := range result.Outcomes {
+			want, path := "", listing.Remainders[min(i, len(listing.Remainders)-1)].Path
+			switch outcome.Fingerprint {
+			case stale, unknown:
+				want, path = "REMAINDER_NOT_OFFERED", ""
 			}
-			if outcome.Code != want {
-				t.Fatalf("%s: %q, want %q", outcome.Path, outcome.Code, want)
+			if outcome.Fingerprint != remove[i].Fingerprint || outcome.Code != want || outcome.Path != path {
+				t.Fatalf("%s: %q at %q, want %q at %q", outcome.Fingerprint, outcome.Code, outcome.Path, want, path)
 			}
 		}
 		if len(result.Remaining.Remainders) != 1 || result.Remaining.Remainders[0].Path != "backups/old.zip" {
@@ -277,7 +287,7 @@ func wantUsable(t *testing.T, ctx context.Context, home string, vault *homebacku
 	if info, p := datahome.Inspect(home, nil); p != nil || info.FormatVersion != datahome.EncryptedFormatVersion {
 		t.Fatal("Home after removal", p)
 	}
-	if _, q := homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: encryptedArchive, ConfirmWritersStopped: true, Vault: vault}, noDocumentKeys{t}); q != nil {
+	if _, q := homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: encryptedArchive, ConfirmWritersStopped: true, Vault: vault}, documentKeys{t}); q != nil {
 		t.Fatal("restore after removal", q)
 	}
 }
@@ -333,7 +343,7 @@ func rewriteArchive(t *testing.T, home, from, to string, change func(name string
 func removals(items []Remainder) []Removal {
 	out := []Removal{}
 	for _, item := range items {
-		out = append(out, Removal{Path: item.Path, Fingerprint: item.Fingerprint})
+		out = append(out, Removal{Fingerprint: item.Fingerprint})
 	}
 	return out
 }

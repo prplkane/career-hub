@@ -31,19 +31,21 @@ type processDependencies struct {
 	inspect      inspectRecovery
 	backup       executeBackupCreate
 	restore      executeBackupRestore
+	encryption   executeEncryption
 	// unlock prepares an encrypted Data Home before any command opens it.
 	unlock func(dataRoot, channel string)
 }
 
 func defaultProcessDependencies() processDependencies {
 	return processDependencies{
-		clock:    time.Now,
-		unlock:   unlockForProcess,
-		approval: startup.RecoverApprovalForProcess,
-		email:    startup.RecoverEmailCredentialForProcess,
-		inspect:  startup.InspectRecoveryForProcess,
-		backup:   startup.CreateBackupForProcess,
-		restore:  startup.RunBackupRestoreForProcess,
+		clock:      time.Now,
+		unlock:     unlockForProcess,
+		approval:   startup.RecoverApprovalForProcess,
+		email:      startup.RecoverEmailCredentialForProcess,
+		inspect:    startup.InspectRecoveryForProcess,
+		backup:     startup.CreateBackupForProcess,
+		restore:    startup.RunBackupRestoreForProcess,
+		encryption: startup.RunEncryptionForProcess,
 		openRecovery: func(ctx context.Context, start protocol.StartRecord) (recoveryWorkspace, error) {
 			return startup.OpenNewJobRecoveryForProcess(ctx, start)
 		},
@@ -119,6 +121,9 @@ func executeMaintenancePayload(ctx context.Context, payload map[string]any,
 	channel, channelOK := payload["channel"].(string)
 	if rootOK && channelOK && dependencies.unlock != nil {
 		dependencies.unlock(dataRoot, channel)
+	}
+	if protocol.IsEncryptionCommand(command) {
+		return executeEncryptionPayload(ctx, payload, dependencies.encryption)
 	}
 	switch command {
 	case protocol.BackupCreateCommand:
@@ -206,6 +211,7 @@ func admitDocumentRecoveryKind(root documentRecoveryInventory, command string) s
 		datahome.NewJobRecoveryPath,
 		datahome.EmailCredentialRecoveryPath,
 		datahome.ApprovalRecoveryPath,
+		datahome.EncryptionRecoveryPath,
 	}
 	presentCount := 0
 	documentPresent := false

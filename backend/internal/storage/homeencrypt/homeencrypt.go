@@ -53,10 +53,18 @@ type Request struct {
 
 // MigrateRequest adds the owner's confirmation that the recovery key Prepare
 // returned is saved: after Migrate, it is the only way back in without this
-// Windows account.
+// Windows account. RecoveryKeySavedFor is the KeyID Prepare returned with
+// it, so a confirmation never carries over to a key prepared since.
 type MigrateRequest struct {
 	Request
-	ConfirmRecoveryKeySaved bool
+	RecoveryKeySavedFor string
+}
+
+// Prepared is what Prepare returns: the recovery key, shown to the owner
+// once, and the id of the vault key it opens.
+type Prepared struct {
+	RecoveryKey *vaultkey.RecoveryKey
+	KeyID       string
 }
 
 // Unlock returns the vault for the key state Prepare wrote, for example from

@@ -129,13 +129,13 @@ func untouched(ctx context.Context, root *runtimepaths.Root, s *survey) *Error {
 // and returns the recovery key, shown once. Nothing is encrypted: a key state
 // left by an earlier Prepare that was never migrated is discarded first, after
 // proving that nothing in the Home was encrypted under it.
-func Prepare(ctx context.Context, request Request, manager *vaultkey.Manager) (_ *vaultkey.RecoveryKey, problem *Error) {
+func Prepare(ctx context.Context, request Request, manager *vaultkey.Manager) (_ Prepared, problem *Error) {
 	if manager == nil {
-		return nil, failure("ENCRYPTION_VAULT_UNAVAILABLE")
+		return Prepared{}, failure("ENCRYPTION_VAULT_UNAVAILABLE")
 	}
 	root, home, p := openPlainHome(ctx, request)
 	if p != nil {
-		return nil, p
+		return Prepared{}, p
 	}
 	defer func() {
 		if root.Close() != nil && problem == nil {
@@ -147,19 +147,19 @@ func Prepare(ctx context.Context, request Request, manager *vaultkey.Manager) (_
 	case p == nil || p.Code == "ENCRYPTION_VAULT_STATE_INVALID":
 		s, p := surveyHome(ctx, root)
 		if p != nil {
-			return nil, p
+			return Prepared{}, p
 		}
 		if p := untouched(ctx, root, s); p != nil {
-			return nil, p
+			return Prepared{}, p
 		}
 		if state.KeyID != "" && manager.DiscardWindowsSlot(state) != nil {
-			return nil, failure("ENCRYPTION_VAULT_UNAVAILABLE")
+			return Prepared{}, failure("ENCRYPTION_VAULT_UNAVAILABLE")
 		}
 		if removed, e := root.RemoveFile(runtimepaths.VaultKeyStateFile, raw); e != nil || !removed {
-			return nil, failure("ENCRYPTION_CLEANUP_FAILED")
+			return Prepared{}, failure("ENCRYPTION_CLEANUP_FAILED")
 		}
 	case p.Code != "ENCRYPTION_NOT_PREPARED":
-		return nil, p
+		return Prepared{}, p
 	}
 	vault, recovery, err := manager.Create(home.DataHomeID, func(content []byte) error {
 		if created, e := root.CreateFile(runtimepaths.VaultKeyStateFile, content); e != nil || !created {
@@ -168,16 +168,16 @@ func Prepare(ctx context.Context, request Request, manager *vaultkey.Manager) (_
 		return nil
 	})
 	if err != nil {
-		return nil, failure("ENCRYPTION_VAULT_UNAVAILABLE")
+		return Prepared{}, failure("ENCRYPTION_VAULT_UNAVAILABLE")
 	}
 	defer vault.Forget()
 	again, err := manager.Unlock(vault.State())
 	if err != nil {
 		recovery.Forget()
-		return nil, failure("ENCRYPTION_VAULT_UNAVAILABLE")
+		return Prepared{}, failure("ENCRYPTION_VAULT_UNAVAILABLE")
 	}
 	again.Forget()
-	return recovery, nil
+	return Prepared{RecoveryKey: recovery, KeyID: vault.State().KeyID}, nil
 }
 
 // Migrate encrypts the prepared plain Home. Before anything changes it checks
@@ -185,7 +185,7 @@ func Prepare(ctx context.Context, request Request, manager *vaultkey.Manager) (_
 // (documents through backend) and verifies it, then writes the journal and
 // rolls forward. unlock opens the vault Prepare created.
 func Migrate(ctx context.Context, request MigrateRequest, unlock Unlock, backend keys.Backend) (result Result, problem *Error) {
-	if !request.ConfirmRecoveryKeySaved {
+	if request.RecoveryKeySavedFor == "" {
 		return result, failure("ENCRYPTION_RECOVERY_KEY_CONFIRMATION_REQUIRED")
 	}
 	if unlock == nil {
@@ -204,6 +204,10 @@ func Migrate(ctx context.Context, request MigrateRequest, unlock Unlock, backend
 	state, _, p := readState(root, home)
 	if p != nil {
 		return result, p
+	}
+	// The owner saved the recovery key of another, earlier preparation.
+	if state.KeyID != request.RecoveryKeySavedFor {
+		return result, failure("ENCRYPTION_RECOVERY_KEY_CONFIRMATION_STALE")
 	}
 	vault, p := unlockState(unlock, state)
 	if p != nil {

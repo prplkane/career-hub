@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"careerhub.local/backend/internal/storage/datahome"
+	"careerhub.local/backend/internal/storage/documents/envelope"
+	"careerhub.local/backend/internal/storage/documents/keys"
 	"careerhub.local/backend/internal/storage/homebackup"
 	"careerhub.local/backend/internal/storage/homevault"
 	"careerhub.local/backend/internal/storage/runtimepaths"
@@ -177,7 +180,7 @@ func TestMigrationRecoversFromEveryStep(t *testing.T) {
 }
 
 func TestMigrationRefusesBeforeChangingAnything(t *testing.T) {
-	for _, mode := range []string{"refuse-unconfirmed", "refuse-unprepared", "refuse-sealed-file", "refuse-large-file", "refuse-foreign-database", "refuse-wrong-vault", "refuse-read-only"} {
+	for _, mode := range []string{"refuse-unconfirmed", "refuse-stale-confirmation", "refuse-unprepared", "refuse-sealed-file", "refuse-large-file", "refuse-foreign-database", "refuse-wrong-vault", "refuse-read-only"} {
 		t.Run(mode, func(t *testing.T) {
 			home, slots := newFixture(t, "seed")
 			if mode != "refuse-unprepared" {
@@ -242,17 +245,27 @@ func TestEncryptionHelper(t *testing.T) {
 	if e := root.ClaimForProcess(); e != nil {
 		t.Fatal(e)
 	}
+	// migrate confirms the recovery key of the key prepared now, if any.
 	migrate := func(confirm bool, unlock Unlock) (Result, *Error) {
-		return Migrate(ctx, MigrateRequest{Request: request, ConfirmRecoveryKeySaved: confirm}, unlock, noDocumentKeys{t})
+		saved := ""
+		if confirm {
+			saved = "vk_" + strings.Repeat("0", 32)
+			if _, err := os.Stat(filepath.Join(home, runtimepaths.VaultKeyStateFile)); err == nil {
+				saved = stateOnDisk(t, home).KeyID
+			}
+		}
+		return Migrate(ctx, MigrateRequest{Request: request, RecoveryKeySavedFor: saved}, unlock, documentKeys{t})
 	}
 	switch mode {
 	case "prepare":
-		recovery, p := Prepare(ctx, request, manager)
-		if p != nil || recovery == nil || recovery.Text() == "" {
+		prepared, p := Prepare(ctx, request, manager)
+		if p != nil || prepared.RecoveryKey == nil || prepared.RecoveryKey.Text() == "" {
 			t.Fatal("prepare", p)
 		}
-		recovery.Forget()
-		wantFile(t, home, runtimepaths.VaultKeyStateFile)
+		prepared.RecoveryKey.Forget()
+		if prepared.KeyID != stateOnDisk(t, home).KeyID {
+			t.Fatal("prepare returned another key's id", prepared.KeyID)
+		}
 	case "migrate":
 		result, p := migrate(true, manager.Unlock)
 		if p != nil {
@@ -295,6 +308,10 @@ func TestEncryptionHelper(t *testing.T) {
 		}
 	case "refuse-unconfirmed":
 		wantRefusal(t, home, func() *Error { _, p := migrate(false, manager.Unlock); return p }, "ENCRYPTION_RECOVERY_KEY_CONFIRMATION_REQUIRED")
+	case "refuse-stale-confirmation":
+		// The recovery key the owner saved opens a key prepared before this one.
+		stale := MigrateRequest{Request: request, RecoveryKeySavedFor: "vk_" + strings.Repeat("0", 32)}
+		wantRefusal(t, home, func() *Error { _, p := Migrate(ctx, stale, manager.Unlock, documentKeys{t}); return p }, "ENCRYPTION_RECOVERY_KEY_CONFIRMATION_STALE")
 	case "refuse-unprepared":
 		wantRefusal(t, home, func() *Error { _, p := migrate(true, manager.Unlock); return p }, "ENCRYPTION_NOT_PREPARED")
 	case "refuse-sealed-file":
@@ -328,11 +345,11 @@ func TestEncryptionHelper(t *testing.T) {
 		checkPlain(t, ctx, home)
 	case "prepare-again":
 		first := stateOnDisk(t, home)
-		recovery, p := Prepare(ctx, request, manager)
+		prepared, p := Prepare(ctx, request, manager)
 		if p != nil {
 			t.Fatal("prepare again", p)
 		}
-		recovery.Forget()
+		prepared.RecoveryKey.Forget()
 		second := stateOnDisk(t, home)
 		if second.KeyID == first.KeyID {
 			t.Fatal("prepare kept the unused key")
@@ -358,17 +375,75 @@ func TestEncryptionHelper(t *testing.T) {
 	}
 }
 
-// noDocumentKeys is the documents key store of a Home without documents.
-type noDocumentKeys struct{ t *testing.T }
+// The fixture's stored documents keep their own encryption (SEC-240) under
+// one document key, which documentKeys serves as the Windows account would.
+const (
+	documentKeyID  = "key_" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	documentID     = "doc_" + "cccccccccccccccccccccccccccccccc"
+	documentPlain  = "synthetic stored document"
+	documentKeyRef = "CareerHub/stable/document-key/" + testHomeID + "/" + documentKeyID
+)
 
-func (b noDocumentKeys) Read(string) ([]byte, bool, error) { return nil, false, nil }
-func (b noDocumentKeys) Write(string, []byte) error {
+var documentKey = bytes.Repeat([]byte{7}, 32)
+
+// documentKeys is the document key store of the fixture Home. Nothing in a
+// migration, backup or restore on the same Home writes or deletes a key.
+type documentKeys struct{ t *testing.T }
+
+func (b documentKeys) Read(target string) ([]byte, bool, error) {
+	if target != documentKeyRef {
+		return nil, false, nil
+	}
+	return bytes.Clone(documentKey), true, nil
+}
+func (b documentKeys) Write(string, []byte) error {
 	b.t.Fatal("document key written")
 	return nil
 }
-func (b noDocumentKeys) Delete(string) (bool, error) {
+func (b documentKeys) Delete(string) (bool, error) {
 	b.t.Fatal("document key deleted")
 	return false, nil
+}
+
+// seedDocuments writes one stored document, its ledger and key state.
+func seedDocuments(t *testing.T, home string) {
+	t.Helper()
+	state := keys.State{Version: 1, Algorithm: keys.Algorithm, DataHomeID: testHomeID, ActiveKeyID: documentKeyID}
+	raw, err := state.CanonicalBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, home, "documents/key_state.json", raw)
+	blob, err := envelope.Encrypt([]byte(documentPlain), documentKey, envelope.Context{DataHomeID: testHomeID, KeyID: documentKeyID, Purpose: "blob", ObjectID: documentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, home, "documents/files/"+documentID+".chdoc", blob)
+	sum := sha256.Sum256([]byte(documentPlain))
+	record := map[string]any{"id": documentID, "title": "Synthetic", "category": "Identity", "issued_on": "", "expires_on": "", "notes": "", "filename": "fixture.pdf", "content_type": "application/pdf", "size_bytes": len(documentPlain), "sha256": hex.EncodeToString(sum[:]), "created_at": "2026-09-08T12:00:00+00:00", "updated_at": "2026-09-08T12:00:00+00:00", "archived": false}
+	ledger, err := json.Marshal(map[string]any{"version": 1, "documents": []any{record}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := envelope.Encrypt(ledger, documentKey, envelope.Context{DataHomeID: testHomeID, KeyID: documentKeyID, Purpose: "ledger", ObjectID: "ledger"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, home, "documents/ledger.chdoc", sealed)
+}
+
+// wantDocuments checks the stored document is on disk as SEC-240 wrote it
+// and opens under its own key.
+func wantDocuments(t *testing.T, home string) {
+	t.Helper()
+	blob := onDisk(t, home, "documents/files/"+documentID+".chdoc")
+	opened, err := envelope.Decrypt(blob, documentKey, envelope.Context{DataHomeID: testHomeID, KeyID: documentKeyID, Purpose: "blob", ObjectID: documentID})
+	if err != nil || string(opened.Plaintext) != documentPlain {
+		t.Fatal("stored document", err)
+	}
+	if _, err := envelope.Decrypt(onDisk(t, home, "documents/ledger.chdoc"), documentKey, envelope.Context{DataHomeID: testHomeID, KeyID: documentKeyID, Purpose: "ledger", ObjectID: "ledger"}); err != nil {
+		t.Fatal("document ledger", err)
+	}
 }
 
 func slotTarget(state vaultkey.State) string {
@@ -414,6 +489,7 @@ func seedPlainHome(t *testing.T, ctx context.Context, home, mode string) {
 		writeRaw(t, home, name, []byte(content))
 	}
 	writeRaw(t, home, runtimepaths.AgentConnectionFile, []byte(agentConnection))
+	seedDocuments(t, home)
 	writeRaw(t, home, databasePath, nil)
 	db, err := sqlitestore.OpenReadWriteExisting(ctx, filepath.Join(home, filepath.FromSlash(databasePath)))
 	if err != nil {
@@ -610,6 +686,7 @@ func checkEncrypted(t *testing.T, ctx context.Context, home string, slots fileSl
 	if got := onDisk(t, home, runtimepaths.AgentConnectionFile); string(got) != agentConnection {
 		t.Fatal("agent connection file changed")
 	}
+	wantDocuments(t, home)
 	raw := onDisk(t, home, databasePath)
 	if bytes.HasPrefix(raw, []byte(plainHeader)) || bytes.Contains(raw, []byte("synthetic database row")) {
 		t.Fatal("database is plain on disk")
@@ -664,6 +741,11 @@ func checkEncrypted(t *testing.T, ctx context.Context, home string, slots fileSl
 	}) {
 		t.Fatal("backup lacks the whole log")
 	}
+	for _, name := range []string{"documents/key_state.json", "documents/ledger.chdoc", "documents/files/" + documentID + ".chdoc"} {
+		if !slices.ContainsFunc(manifest.Files, func(f homebackup.File) bool { return f.RelativePath == name }) {
+			t.Fatal("pre-migration backup lacks", name)
+		}
+	}
 }
 
 // backupRoundTrip backs up the migrated Home under its vault and restores it.
@@ -680,7 +762,7 @@ func backupRoundTrip(t *testing.T, ctx context.Context, home string, slots fileS
 	}
 	defer vault.Forget()
 	const archive = "backups/after-encryption.zip"
-	if _, q := homebackup.CreateOwned(ctx, homebackup.CreateRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: archive, ConfirmWritersStopped: true, Vault: vault}, noDocumentKeys{t}); q != nil {
+	if _, q := homebackup.CreateOwned(ctx, homebackup.CreateRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: archive, ConfirmWritersStopped: true, Vault: vault}, documentKeys{t}); q != nil {
 		t.Fatal("encrypted backup", q)
 	}
 	raw := onDisk(t, home, archive)
@@ -689,7 +771,18 @@ func backupRoundTrip(t *testing.T, ctx context.Context, home string, slots fileS
 			t.Fatal("encrypted backup holds plaintext")
 		}
 	}
-	if _, q := homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: archive, ConfirmWritersStopped: true, Vault: vault}, noDocumentKeys{t}); q != nil {
+	// The backup carries the document key under the vault, so the recovery
+	// key restores documents/ on another PC.
+	archived, q := homebackup.Inspect(ctx, bytes.NewReader(raw), int64(len(raw)))
+	if q != nil {
+		t.Fatal(q)
+	}
+	wrapped, q := archived.DocumentKeys(vault)
+	if q != nil || len(wrapped) != 1 || !bytes.Equal(wrapped[documentKeyID], documentKey) {
+		t.Fatal("encrypted backup lacks the document key", q)
+	}
+	if _, q := homebackup.RestoreOwned(ctx, homebackup.RestoreRequest{DataRoot: home, Channel: "stable", ArchiveRelativePath: archive, ConfirmWritersStopped: true, Vault: vault}, documentKeys{t}); q != nil {
 		t.Fatal("encrypted restore", q)
 	}
+	wantDocuments(t, home)
 }

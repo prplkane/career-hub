@@ -62,9 +62,10 @@ type Listing struct {
 	EncryptedBackups []string
 }
 
-// Removal is one remainder the owner confirmed, as it was listed.
+// Removal is one remainder the owner confirmed, named by the fingerprint it
+// was listed with. A fingerprint covers the remainder's Home-relative paths,
+// so it names one remainder.
 type Removal struct {
-	Path        string
 	Fingerprint string
 }
 
@@ -75,9 +76,11 @@ type RemoveRequest struct {
 }
 
 // RemovalOutcome reports one Removal. Code is empty when it was deleted.
+// Path is empty when the fingerprint is not listed any more.
 type RemovalOutcome struct {
-	Path string
-	Code string
+	Fingerprint string
+	Path        string
+	Code        string
 }
 
 // RemoveResult reports every Removal in order and lists what remains. A
@@ -115,10 +118,10 @@ func RemoveRemainders(ctx context.Context, request RemoveRequest, vault *homebac
 	}
 	seen := map[string]bool{}
 	for _, removal := range request.Remove {
-		if removal.Path == "" || seen[removal.Path] {
+		if !validFingerprint(removal.Fingerprint) || seen[removal.Fingerprint] {
 			return result, failure("ENCRYPTION_REQUEST_INVALID")
 		}
-		seen[removal.Path] = true
+		seen[removal.Fingerprint] = true
 	}
 	problem = withEncryptedHome(ctx, request.Request, vault, func(root *runtimepaths.Root) *Error {
 		listing, files, p := listRemainders(ctx, root, vault)
@@ -130,19 +133,19 @@ func RemoveRemainders(ctx context.Context, request RemoveRequest, vault *homebac
 		}
 		offered := map[string]Remainder{}
 		for _, item := range listing.Remainders {
-			offered[item.Path] = item
+			offered[item.Fingerprint] = item
 		}
 		for _, removal := range request.Remove {
 			if ctx.Err() != nil {
 				return failure("ENCRYPTION_CANCELED")
 			}
-			item, ok := offered[removal.Path]
+			// A remainder that changed since it was listed has a new
+			// fingerprint, so it is no longer offered under the old one.
+			item, ok := offered[removal.Fingerprint]
 			code := ""
 			switch {
 			case !ok:
 				code = "REMAINDER_NOT_OFFERED"
-			case item.Fingerprint != removal.Fingerprint:
-				code = "REMAINDER_CHANGED"
 			case folderKind(item.Kind):
 				if removeFolder(ctx, root, item.Path, files[item.Path]) != nil {
 					code = "REMAINDER_REMOVE_FAILED"
@@ -152,7 +155,7 @@ func RemoveRemainders(ctx context.Context, request RemoveRequest, vault *homebac
 					code = "REMAINDER_REMOVE_FAILED"
 				}
 			}
-			result.Outcomes = append(result.Outcomes, RemovalOutcome{Path: removal.Path, Code: code})
+			result.Outcomes = append(result.Outcomes, RemovalOutcome{Fingerprint: removal.Fingerprint, Path: item.Path, Code: code})
 		}
 		result.Remaining, _, p = listRemainders(ctx, root, vault)
 		return p
@@ -171,9 +174,6 @@ func withEncryptedHome(ctx context.Context, request Request, vault *homebackup.V
 	}
 	if p := request.valid(); p != nil {
 		return p
-	}
-	if vault == nil {
-		return failure("ENCRYPTION_VAULT_UNAVAILABLE")
 	}
 	return withRoot(request, func(root *runtimepaths.Root) *Error {
 		classification, admission := datahome.ClassifyOwnedRecovery(root, &request.Channel)
@@ -195,6 +195,9 @@ func withEncryptedHome(ctx context.Context, request Request, vault *homebackup.V
 		}
 		if !root.SealingRequired() {
 			return failure("ENCRYPTION_SEALING_UNAVAILABLE")
+		}
+		if vault == nil {
+			return failure("ENCRYPTION_VAULT_UNAVAILABLE")
 		}
 		if vault.MatchHome(*info) != nil {
 			return failure("ENCRYPTION_VAULT_MISMATCH")
@@ -286,6 +289,18 @@ func remainderItem(relative string) (string, string) {
 		return relative, RemainderArchive
 	}
 	return relative, RemainderOther
+}
+
+func validFingerprint(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func folderKind(kind string) bool {

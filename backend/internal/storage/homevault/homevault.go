@@ -72,25 +72,9 @@ func (u *Unlocked) Lock() {
 // missing or wrong the Home stays locked (DATA_HOME_LOCKED) until its
 // recovery key is used. Call Unlock before anything opens the Home.
 func Unlock(dataRoot, channel string, backend func() (vaultkey.Backend, error)) (*Unlocked, *Error) {
-	root, e := runtimepaths.Open(dataRoot)
-	if e != nil {
-		return nil, failure("DATA_HOME_UNAVAILABLE")
-	}
-	marker, present, e := root.ReadFile(datahome.MarkerPath, datahome.MaxMarkerBytes)
-	var raw []byte
-	var statePresent bool
-	if e == nil && present {
-		raw, statePresent, e = root.ReadFile(runtimepaths.VaultKeyStateFile, vaultkey.MaxStateBytes)
-	}
-	if closeErr := root.Close(); closeErr != nil || e != nil {
-		return nil, failure("DATA_HOME_UNAVAILABLE")
-	}
-	if !present {
-		return nil, nil
-	}
-	info, problem := datahome.ParseMarker(marker)
-	if problem != nil {
-		return nil, failure(problem.Code)
+	info, raw, problem := readHome(dataRoot)
+	if problem != nil || info == nil {
+		return nil, problem
 	}
 	if info.Channel != channel {
 		return nil, failure("DATA_HOME_CHANNEL_MISMATCH")
@@ -98,12 +82,9 @@ func Unlock(dataRoot, channel string, backend func() (vaultkey.Backend, error)) 
 	if info.FormatVersion != datahome.EncryptedFormatVersion {
 		return nil, nil
 	}
-	if !statePresent {
-		return nil, failure("INVALID_DATA_HOME")
-	}
-	state, err := vaultkey.ParseState(raw)
-	if err != nil || state.DataHomeID != info.DataHomeID {
-		return nil, failure("INVALID_DATA_HOME")
+	state, problem := homeState(info, raw)
+	if problem != nil {
+		return nil, problem
 	}
 	if backend == nil {
 		return nil, failure("DATA_HOME_LOCKED")
@@ -116,7 +97,7 @@ func Unlock(dataRoot, channel string, backend func() (vaultkey.Backend, error)) 
 	if err != nil {
 		return nil, failure("DATA_HOME_LOCKED")
 	}
-	vault, err := manager.Unlock(state)
+	vault, err := manager.Unlock(*state)
 	if err != nil {
 		return nil, failure("DATA_HOME_LOCKED")
 	}
@@ -126,6 +107,11 @@ func Unlock(dataRoot, channel string, backend func() (vaultkey.Backend, error)) 
 // Enable turns on encryption at rest for the Data Home at dataRoot under an
 // already unlocked vault, such as one opened with the recovery key. Enable
 // owns vault from now on and forgets it on failure or Lock.
+//
+// The vault must be the Home's own: its key state file must name the vault's
+// key, for the Home the marker names. The marker may still be plain (format
+// 2) only while a migration's journal is there: the migration encrypts the
+// Home under the key it prepared.
 func Enable(dataRoot string, vault *vaultkey.Vault) (_ *Unlocked, problem *Error) {
 	if vault == nil {
 		return nil, failure("DATA_HOME_LOCKED")
@@ -137,6 +123,29 @@ func Enable(dataRoot string, vault *vaultkey.Vault) (_ *Unlocked, problem *Error
 		}
 	}()
 	state := vault.State()
+	info, raw, p := readHome(dataRoot)
+	if p != nil {
+		return nil, p
+	}
+	if info == nil || (info.FormatVersion != 2 && info.FormatVersion != datahome.EncryptedFormatVersion) {
+		return nil, failure("INVALID_DATA_HOME")
+	}
+	if info.FormatVersion == 2 {
+		migrating, p := journalPresent(dataRoot)
+		if p != nil {
+			return nil, p
+		}
+		if !migrating {
+			return nil, failure("INVALID_DATA_HOME")
+		}
+	}
+	own, p := homeState(info, raw)
+	if p != nil {
+		return nil, p
+	}
+	if own.DataHomeID != state.DataHomeID || own.KeyID != state.KeyID {
+		return nil, failure("DATA_HOME_VAULT_MISMATCH")
+	}
 	files, err := vault.Subkey(vaultkey.PurposeFiles)
 	if err != nil {
 		return nil, failure("DATA_HOME_LOCKED")
@@ -164,6 +173,59 @@ func Enable(dataRoot string, vault *vaultkey.Vault) (_ *Unlocked, problem *Error
 	}
 	out.disable = append(out.disable, disableDatabase)
 	return out, nil
+}
+
+// readHome reads the marker of the Data Home at dataRoot and the raw vault
+// key state beside it. A Home without a marker returns a nil Info; a Home
+// without a key state returns nil state bytes.
+func readHome(dataRoot string) (*datahome.Info, []byte, *Error) {
+	root, e := runtimepaths.Open(dataRoot)
+	if e != nil {
+		return nil, nil, failure("DATA_HOME_UNAVAILABLE")
+	}
+	marker, present, e := root.ReadFile(datahome.MarkerPath, datahome.MaxMarkerBytes)
+	var raw []byte
+	if e == nil && present {
+		raw, _, e = root.ReadFile(runtimepaths.VaultKeyStateFile, vaultkey.MaxStateBytes)
+	}
+	if closeErr := root.Close(); closeErr != nil || e != nil {
+		return nil, nil, failure("DATA_HOME_UNAVAILABLE")
+	}
+	if !present {
+		return nil, nil, nil
+	}
+	info, problem := datahome.ParseMarker(marker)
+	if problem != nil {
+		return nil, nil, failure(problem.Code)
+	}
+	return info, raw, nil
+}
+
+// journalPresent reports whether an encryption migration's journal is in the
+// Data Home at dataRoot.
+func journalPresent(dataRoot string) (bool, *Error) {
+	root, e := runtimepaths.Open(dataRoot)
+	if e != nil {
+		return false, failure("DATA_HOME_UNAVAILABLE")
+	}
+	present, e := root.Exists(runtimepaths.EncryptionJournalFile)
+	if closeErr := root.Close(); closeErr != nil || e != nil {
+		return false, failure("DATA_HOME_UNAVAILABLE")
+	}
+	return present, nil
+}
+
+// homeState parses the Home's vault key state, which must belong to the Home
+// the marker names.
+func homeState(info *datahome.Info, raw []byte) (*vaultkey.State, *Error) {
+	if raw == nil {
+		return nil, failure("INVALID_DATA_HOME")
+	}
+	state, err := vaultkey.ParseState(raw)
+	if err != nil || state.DataHomeID != info.DataHomeID {
+		return nil, failure("INVALID_DATA_HOME")
+	}
+	return &state, nil
 }
 
 // process holds the Home this process unlocked with UnlockForProcess.

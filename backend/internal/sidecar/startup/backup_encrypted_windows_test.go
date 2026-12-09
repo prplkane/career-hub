@@ -140,12 +140,12 @@ func TestEncryptedHomeBackupMaintenanceHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 		request := homeencrypt.Request{DataRoot: start.DataRoot, Channel: "dev", ConfirmWritersStopped: true}
-		recovery, p := homeencrypt.Prepare(ctx, request, manager)
+		prepared, p := homeencrypt.Prepare(ctx, request, manager)
 		if p != nil {
 			t.Fatal("prepare", p)
 		}
-		recovery.Forget()
-		if _, p := homeencrypt.Migrate(ctx, homeencrypt.MigrateRequest{Request: request, ConfirmRecoveryKeySaved: true}, manager.Unlock, &backupTestKeys{t: t}); p != nil {
+		prepared.RecoveryKey.Forget()
+		if _, p := homeencrypt.Migrate(ctx, homeencrypt.MigrateRequest{Request: request, RecoveryKeySavedFor: prepared.KeyID}, manager.Unlock, &backupTestKeys{t: t}); p != nil {
 			t.Fatal("migrate", p)
 		}
 	// Nothing unlocked the Home in the locked steps: each command stops at
