@@ -208,3 +208,62 @@ test("recovery flow refuses unreviewed and overlapping advances", async () => {
   releasePlan(plan(`sha256:${"c".repeat(64)}`, "ledger"));
   await pending;
 });
+
+test("encryption recovery confirms writers and offers dropping older log lines only after a missing backup", async () => {
+  for (const mode of ["success", "backup-missing", "other-error", "unsupported", "capability-lost"]) {
+    const calls = [];
+    let capabilities = mode === "unsupported" ? ["backup_restore_v1"] : ["data_home_encryption_v1"];
+    const flow = new DataHomeRecoveryFlow({ channel: "dev", resolveRuntime: () => ({ dataRoot: "C:\\synthetic",
+      sidecarPaths: { deploymentRoot: "C:\\runtime", executablePath: "C:\\runtime\\sidecar.exe", runtimeCapabilities: capabilities } }),
+      runMaintenance: async (request) => {
+        calls.push(request);
+        if (request.record.command === "data_home_recovery_inspect") return { recoveryKind: "encryption" };
+        assert.equal(request.record.command, "data_home_encryption_recover");
+        assert.equal(request.expectedEvent, "data_home_encryption_recovered");
+        assert.equal(request.record.confirm_writers_stopped, true);
+        const dropping = request.record.confirm_drop_older_log_lines === true;
+        if (mode === "backup-missing" && !dropping) throw new SidecarError("DESKTOP_SIDECAR_REPORTED_ERROR", { reportedCode: "ENCRYPTION_BACKUP_MISSING" });
+        if (mode === "other-error") throw new SidecarError("DESKTOP_SIDECAR_REPORTED_ERROR", { reportedCode: "ENCRYPTION_BACKUP_MISSING_X" });
+        return { remainderCount: 2 };
+      } });
+    if (mode === "unsupported") {
+      await assert.rejects(flow.plan(), { code: "DESKTOP_RECOVERY_RESULT_MISMATCH" });
+      continue;
+    }
+    const plan = await flow.plan();
+    assert.equal(plan.recoveryKind, "encryption");
+    assert.equal(plan.canDropOlderLogLines, false);
+    // Writers must be confirmed stopped, and the drop choice is not on offer yet.
+    for (const input of [undefined, {}, { confirmWritersStopped: false }, { confirmWritersStopped: true, confirmDropOlderLogLines: true },
+      { confirmWritersStopped: true, extra: true }]) {
+      await assert.rejects(flow.advance(input), { code: "DESKTOP_ENCRYPTION_RECOVERY_REQUEST_INVALID" });
+    }
+    if (mode === "capability-lost") {
+      capabilities = [];
+      await assert.rejects(flow.advance({ confirmWritersStopped: true }), { code: "DESKTOP_RECOVERY_RESULT_MISMATCH" });
+      continue;
+    }
+    const first = await flow.advance({ confirmWritersStopped: true });
+    assert.equal(Object.hasOwn(calls.at(-1).record, "confirm_drop_older_log_lines"), false);
+    if (mode === "success") {
+      assert.deepEqual(first, { settled: true, step: "encryption", remainderCount: 2 });
+      continue;
+    }
+    assert.equal(first.settled, false);
+    if (mode === "other-error") {
+      assert.equal(first.plan, undefined);
+      await assert.rejects(flow.advance({ confirmWritersStopped: true }), { code: "DESKTOP_RECOVERY_ADVANCE_NOT_ALLOWED" });
+      continue;
+    }
+    assert.equal(first.errorCode, "ENCRYPTION_BACKUP_MISSING");
+    assert.equal(first.plan.canDropOlderLogLines, true);
+    await assert.rejects(flow.advance({ confirmWritersStopped: true, confirmDropOlderLogLines: false }),
+      { code: "DESKTOP_ENCRYPTION_RECOVERY_REQUEST_INVALID" });
+    const second = await flow.advance({ confirmWritersStopped: true, confirmDropOlderLogLines: true });
+    assert.equal(calls.at(-1).record.confirm_drop_older_log_lines, true);
+    assert.equal(second.settled, true);
+    // The choice is spent once used.
+    await assert.rejects(flow.advance({ confirmWritersStopped: true, confirmDropOlderLogLines: true }),
+      { code: "DESKTOP_RECOVERY_ADVANCE_NOT_ALLOWED" });
+  }
+});

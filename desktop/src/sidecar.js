@@ -281,7 +281,7 @@ function parseMaintenanceLine(line, expectedEvent) {
     throw new SidecarError("DESKTOP_SIDECAR_MAINTENANCE_INVALID");
   }
   if (expectedEvent === "data_home_recovery_inspected") {
-    if (!["new_job", "email_credential", "restore"].includes(payload.recovery_kind)) {
+    if (!["new_job", "email_credential", "restore", "encryption"].includes(payload.recovery_kind)) {
       throw new SidecarError("DESKTOP_SIDECAR_MAINTENANCE_INVALID");
     }
     return Object.freeze({ recoveryKind: payload.recovery_kind });

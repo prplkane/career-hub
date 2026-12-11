@@ -125,16 +125,48 @@ const recoveryStepLabels = Object.freeze({
 });
 
 let recoveryKind = null;
+let dropOffered = false;
 const restoreRecoveryConfirmation = document.querySelector("#restore-recovery-confirmation");
 const restoreRecoveryConfirm = document.querySelector("#restore-recovery-confirm");
-restoreRecoveryConfirm.addEventListener("change", () => {
-  if (recoveryKind === "restore") advanceRecovery.disabled = !restoreRecoveryConfirm.checked;
-});
+const dropLogConfirmation = document.querySelector("#drop-log-confirmation");
+const dropLogConfirm = document.querySelector("#drop-log-confirm");
+function recoveryConfirmed() {
+  if (recoveryKind === "restore") return restoreRecoveryConfirm.checked;
+  if (recoveryKind === "encryption") return restoreRecoveryConfirm.checked && (!dropOffered || dropLogConfirm.checked);
+  return true;
+}
+for (const box of [restoreRecoveryConfirm, dropLogConfirm]) {
+  box.addEventListener("change", () => { advanceRecovery.disabled = !recoveryConfirmed(); });
+}
 function renderRecoveryPlan(plan) {
   recoveryKind = plan.recoveryKind;
+  dropOffered = plan.recoveryKind === "encryption" && plan.canDropOlderLogLines === true;
   restoreRecoveryConfirm.checked = false;
-  restoreRecoveryConfirmation.hidden = plan.recoveryKind !== "restore";
+  restoreRecoveryConfirm.disabled = false;
+  dropLogConfirm.checked = false;
+  dropLogConfirm.disabled = false;
+  restoreRecoveryConfirmation.hidden = !["restore", "encryption"].includes(plan.recoveryKind);
+  dropLogConfirmation.hidden = !dropOffered;
   recoveryConfirmation.hidden = false;
+  if (plan.recoveryKind === "encryption") {
+    document.querySelector("#startup-title").textContent = "Finish encrypting your workspace";
+    document.querySelector("#recovery-title").textContent = "Interrupted encryption";
+    if (dropOffered) {
+      recoverySummary.textContent = "The plain backup made just before encryption is missing.";
+      recoveryNote.textContent = "Your intake log was too long to encrypt whole, so its older lines were kept only in that backup. " +
+        "To keep them, close Career Hub, put the pre-encryption backup ZIP back in the backups folder and reopen the app. " +
+        "Or finish now: everything else is encrypted as planned and the older log lines are lost.";
+      advanceRecovery.textContent = "Finish without the older log lines";
+    } else {
+      recoverySummary.textContent = "Encrypting this workspace was interrupted.";
+      recoveryNote.textContent = "Career Hub will continue from where it stopped, using the key saved on this PC. " +
+        "Nothing is decrypted or deleted. This can take several minutes; keep the app open until the result is shown.";
+      advanceRecovery.textContent = "Finish encryption";
+    }
+    advanceRecovery.hidden = false;
+    advanceRecovery.disabled = true;
+    return;
+  }
   if (plan.recoveryKind === "restore") {
     document.querySelector("#startup-title").textContent = "Recover your workspace";
     document.querySelector("#recovery-title").textContent = "Interrupted backup restore";
@@ -196,12 +228,17 @@ reviewRecovery.addEventListener("click", async () => {
 });
 
 advanceRecovery.addEventListener("click", async () => {
-  if (recoveryKind === "restore" && !restoreRecoveryConfirm.checked) return;
+  if (!recoveryConfirmed()) return;
   advanceRecovery.disabled = true;
   restoreRecoveryConfirm.disabled = true;
-  message.textContent = recoveryKind === "restore" ? "Validating and rolling back the interrupted restore…" : "Completing one verified recovery step…";
+  dropLogConfirm.disabled = true;
+  message.textContent = recoveryKind === "restore" ? "Validating and rolling back the interrupted restore…"
+    : recoveryKind === "encryption" ? "Encrypting the rest of your workspace…" : "Completing one verified recovery step…";
+  const request = recoveryKind === "restore" ? { confirmWritersStopped: true }
+    : recoveryKind === "encryption" ? { confirmWritersStopped: true, ...(dropOffered ? { confirmDropOlderLogLines: true } : {}) }
+      : undefined;
   try {
-    const result = await window.careerHubDesktop.advanceDataHomeRecovery(recoveryKind === "restore" ? { confirmWritersStopped: true } : undefined);
+    const result = await window.careerHubDesktop.advanceDataHomeRecovery(request);
     if (result.settled) {
       message.textContent = "Recovery complete. Opening Career Hub…";
       advanceRecovery.hidden = true;
@@ -223,6 +260,24 @@ advanceRecovery.addEventListener("click", async () => {
       code.textContent = result.errorCode;
       code.hidden = false;
       restoreRecoveryConfirmation.hidden = true;
+      advanceRecovery.hidden = true;
+      retry.hidden = false;
+      retry.disabled = false;
+      return;
+    }
+    if (result.recoveryKind === "encryption") {
+      code.textContent = result.errorCode;
+      code.hidden = !result.errorCode;
+      if (result.plan?.canDropOlderLogLines) {
+        renderRecoveryPlan(result.plan);
+        message.textContent = "Encryption stopped before changing anything else. Choose how to continue.";
+        return;
+      }
+      message.textContent = "Encryption did not finish.";
+      recoverySummary.textContent = "Your workspace is partly encrypted. Nothing was deleted.";
+      recoveryNote.textContent = "No automatic retry was made. Retry startup to check the current state; Career Hub will offer to finish again.";
+      restoreRecoveryConfirmation.hidden = true;
+      dropLogConfirmation.hidden = true;
       advanceRecovery.hidden = true;
       retry.hidden = false;
       retry.disabled = false;
@@ -255,6 +310,7 @@ advanceRecovery.addEventListener("click", async () => {
         "Recovery completion could not be confirmed. Do not repeat the previous action; retry startup to inspect the current state.";
       advanceRecovery.hidden = true;
       restoreRecoveryConfirmation.hidden = true;
+      dropLogConfirmation.hidden = true;
       retry.hidden = false;
       retry.disabled = false;
     }
