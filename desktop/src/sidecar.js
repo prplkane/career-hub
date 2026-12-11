@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const { sidecarLaunchOptions } = require("./launch_configuration");
 const { BACKUP_RESULT_FIELDS, backupOptions, backupResult, absentBackupResult } = require("./backup_protocol");
 const { RESTORE_RESULT_FIELDS, isRestoreEvent, restoreOptions, restoreResult, absentRestoreResult } = require("./restore_protocol");
+const { ENCRYPTION_COMMANDS, ENCRYPTION_RESULT_FIELDS, encryptionResult, isEncryptionEvent } = require("./encryption_protocol");
 
 const PROTOCOL_VERSION = 1;
 const MAX_PROTOCOL_RECORD_BYTES = 8 * 1024;
@@ -17,6 +18,11 @@ const DEFAULT_MAINTENANCE_TIMEOUT_MS = 5 * 60_000;
 // Give the native five-minute cooperative deadline time to emit its facts.
 const DEFAULT_BACKUP_TIMEOUT_MS = 5 * 60_000 + 15_000;
 const DEFAULT_RESTORE_TIMEOUT_MS = 10 * 60_000 + 15_000;
+// The native side stops preparing after 10 minutes and every other encryption
+// command after 30, then reports its code: the app waits a little longer so
+// it hears that code rather than stopping a migration that is still working.
+const DEFAULT_ENCRYPTION_PREPARE_TIMEOUT_MS = 10 * 60_000 + 15_000;
+const DEFAULT_ENCRYPTION_TIMEOUT_MS = 30 * 60_000 + 15_000;
 const PLAN_ID_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const RECOVERY_JOB_ID_PATTERN = /^[\p{L}\p{N}_]+$/u;
 const RESERVED_RECOVERY_JOB_IDS = new Set([
@@ -218,6 +224,7 @@ function parseMaintenanceLine(line, expectedEvent) {
     backup_create_result: BACKUP_RESULT_FIELDS,
     backup_restore_result: RESTORE_RESULT_FIELDS,
     backup_restore_recovery_result: RESTORE_RESULT_FIELDS,
+    ...ENCRYPTION_RESULT_FIELDS,
     data_home_recovery_inspected: ["event", "protocol_version", "recovery_kind"],
     email_credential_recovered: [
       "cleanup", "cleanup_attempted", "cleanup_confirmed", "database_side",
@@ -278,6 +285,11 @@ function parseMaintenanceLine(line, expectedEvent) {
       throw new SidecarError("DESKTOP_SIDECAR_MAINTENANCE_INVALID");
     }
     return Object.freeze({ recoveryKind: payload.recovery_kind });
+  }
+  if (isEncryptionEvent(expectedEvent)) {
+    const result = encryptionResult(payload);
+    if (!result) throw new SidecarError("DESKTOP_SIDECAR_MAINTENANCE_INVALID");
+    return result;
   }
   if (expectedEvent === "backup_create_result") {
     const result = backupResult(payload);
@@ -414,6 +426,8 @@ class SidecarSupervisor extends EventEmitter {
     maintenanceTimeoutMs = DEFAULT_MAINTENANCE_TIMEOUT_MS,
     backupTimeoutMs = DEFAULT_BACKUP_TIMEOUT_MS,
     restoreTimeoutMs = DEFAULT_RESTORE_TIMEOUT_MS,
+    encryptionPrepareTimeoutMs = DEFAULT_ENCRYPTION_PREPARE_TIMEOUT_MS,
+    encryptionTimeoutMs = DEFAULT_ENCRYPTION_TIMEOUT_MS,
     platform = process.platform,
     environment = process.env,
   } = {}) {
@@ -431,6 +445,8 @@ class SidecarSupervisor extends EventEmitter {
     this._maintenanceTimeoutMs = maintenanceTimeoutMs;
     this._backupTimeoutMs = backupTimeoutMs;
     this._restoreTimeoutMs = restoreTimeoutMs;
+    this._encryptionPrepareTimeoutMs = encryptionPrepareTimeoutMs;
+    this._encryptionTimeoutMs = encryptionTimeoutMs;
     this._platform = platform;
     this._environment = environment;
     this._child = null;
@@ -620,11 +636,14 @@ class SidecarSupervisor extends EventEmitter {
     let recoveryResponse = null;
     let backupResponse = null;
     let restoreResponse = null;
+    let removalResponse = null;
     try {
       const responsePromise = this._readProtocolLine(
         child,
         (line) => parseMaintenanceLine(line, expectedEvent),
-        isRestoreEvent(expectedEvent) ? this._restoreTimeoutMs : expectedEvent === "backup_create_result" ? this._backupTimeoutMs : this._maintenanceTimeoutMs,
+        isRestoreEvent(expectedEvent) ? this._restoreTimeoutMs : expectedEvent === "backup_create_result" ? this._backupTimeoutMs
+          : expectedEvent === ENCRYPTION_COMMANDS.prepare.event ? this._encryptionPrepareTimeoutMs
+            : isEncryptionEvent(expectedEvent) ? this._encryptionTimeoutMs : this._maintenanceTimeoutMs,
         "DESKTOP_SIDECAR_MAINTENANCE_TIMEOUT",
       );
       if (!child.stdin?.writable) {
@@ -635,6 +654,7 @@ class SidecarSupervisor extends EventEmitter {
       if (expectedEvent === "email_credential_recovered") recoveryResponse = response;
       if (expectedEvent === "backup_create_result") backupResponse = response;
       if (isRestoreEvent(expectedEvent)) restoreResponse = response;
+      if (expectedEvent === ENCRYPTION_COMMANDS.remove.event) removalResponse = response;
       const exited = await waitForExit(child, this._shutdownTimeoutMs);
       if (!exited) {
         throw new SidecarError("DESKTOP_SIDECAR_MAINTENANCE_EXIT_TIMEOUT");
@@ -647,6 +667,11 @@ class SidecarSupervisor extends EventEmitter {
       }
       if (restoreResponse?.success === false) {
         throw new SidecarError("DESKTOP_SIDECAR_REPORTED_ERROR", { reportedCode: restoreResponse.errorCode });
+      }
+      // A removal that stopped part way reports what it removed before it
+      // stopped, with its code.
+      if (removalResponse?.errorCode) {
+        throw new SidecarError("DESKTOP_SIDECAR_REPORTED_ERROR", { reportedCode: removalResponse.errorCode });
       }
       if (child.exitCode !== 0) {
         throw new SidecarError("DESKTOP_SIDECAR_MAINTENANCE_EXIT_FAILED");
@@ -674,6 +699,9 @@ class SidecarSupervisor extends EventEmitter {
         failure = new SidecarError(failure.code, Object.freeze({
           ...failure.details, backup: backupResponse || absentBackupResult(true, failure.code),
         }));
+      }
+      if (removalResponse) {
+        failure = new SidecarError(failure.code, Object.freeze({ ...failure.details, removal: removalResponse }));
       }
       if (isRestoreEvent(expectedEvent)) {
         failure = new SidecarError(failure.code, Object.freeze({ ...failure.details,
