@@ -469,9 +469,11 @@ function runPrimaryInstance() {
   });
 
   function encryptionState() {
-    const { phase, revision, migrated, remainderCount, backendRestarted, errorCode, restartErrorCode } = encryptionFlow.getState();
-    // Published state never carries the recovery key.
-    return Object.freeze({ phase, revision, migrated, remainderCount, backendRestarted, errorCode, restartErrorCode,
+    const { mode, phase, revision, step, migrated, remainderCount, encryptedBackupCount, removal, backendRestarted, errorCode,
+      restartErrorCode } = encryptionFlow.getState();
+    // Published state never carries the recovery key or remainder paths.
+    return Object.freeze({ mode, phase, revision, step, migrated, remainderCount, encryptedBackupCount, removal, backendRestarted,
+      errorCode, restartErrorCode,
       available: encryptionAvailable,
       canStart: encryptionAvailable && !encryptionFlow.busy && !encryptionScreen && !backupFlow.busy && !backupScreen &&
         !restoreFlow.busy && !restoreScreen && !recoveryFlow.busy && !lifecycle.isQuitting && startupPromise === null &&
@@ -513,6 +515,23 @@ function runPrimaryInstance() {
   ipcMain.handle("career-hub:encryption:start", (event, request) => {
     if (!isOwnedAppPageSender(event) || !encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
     return encryptionFlow.start(request);
+  });
+  ipcMain.handle("career-hub:encryption:review", (event, request) => {
+    if (!isOwnedAppPageSender(event) || !encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.startReview(request);
+  });
+  // Remainder paths go only to the desktop's own loading page.
+  ipcMain.handle("career-hub:encryption:take-remainders", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.takeRemainders();
+  });
+  ipcMain.handle("career-hub:encryption:remove", (event, request) => {
+    if (!isLoadingPageSender(event) || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.remove(request);
+  });
+  ipcMain.handle("career-hub:encryption:finish-review", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.finishReview();
   });
   // The recovery key goes only to the desktop's own loading page, once.
   ipcMain.handle("career-hub:encryption:take-key", (event, ...args) => {

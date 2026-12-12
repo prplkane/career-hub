@@ -2235,7 +2235,7 @@
         <div id="desktop-encryption-controls">
           <label class="desktop-update-preference" for="desktop-encryption-confirm">
             <input id="desktop-encryption-confirm" type="checkbox">
-            <span><strong>Other Career Hub copies and data-editing tools are closed</strong><small>Career Hub stops its own service while it encrypts. Close any other tools writing to this Data Home yourself.</small></span>
+            <span><strong>Other Career Hub copies and data-editing tools are closed</strong><small>Career Hub stops its own service while it works on the Data Home. Close any other tools writing to it yourself.</small></span>
           </label>
           <div class="desktop-update-status" aria-live="polite" aria-atomic="true">
             <span id="desktop-encryption-status">Save your work before starting.</span>
@@ -2243,6 +2243,7 @@
           </div>
           <div class="desktop-update-actions">
             <button type="button" class="secondary-button compact-button" id="desktop-encryption-start" disabled>Encrypt this workspace</button>
+            <button type="button" class="secondary-button compact-button" id="desktop-encryption-review" disabled hidden>Review plain copies</button>
           </div>
         </div>
       </section>

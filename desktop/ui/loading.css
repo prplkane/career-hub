@@ -92,6 +92,27 @@ h1 {
   line-height: 1.5;
 }
 #encryption-key-saved { margin: 0.3rem 0 0; }
+#remainders-panel[hidden], #remainders-backup-note[hidden], .remainders-check[hidden], #remainders-panel button[hidden] { display: none; }
+.remainders-list { list-style: none; margin: 0.75rem 0 0; padding: 0; max-height: 18rem; overflow-y: auto; border-top: 1px solid #d5e0da; }
+.remainders-list li { border-bottom: 1px solid #d5e0da; }
+.remainders-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+  padding: 0.55rem 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.remainders-check input { margin: 0.25rem 0 0; }
+.remainders-check small { display: block; color: #4f625a; }
+.remainders-check code {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+#remainders-confirm-label { margin-top: 0.5rem; }
 .encryption-actions { display: flex; gap: 0.75rem; margin-top: 1rem; flex-wrap: wrap; }
 button.secondary { background: transparent; color: #17342c; border: 1px solid #17342c; }
 #backup-panel h2, #restore-panel h2 { font-size: 1rem; }

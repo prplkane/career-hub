@@ -248,3 +248,187 @@ test("quitting during a session cancels the restart", async () => {
     await supervisor.stop();
   }
 });
+
+function fingerprint(i) {
+  return i.toString(16).padStart(64, "0");
+}
+
+// reviewHarness serves a remainder list in pages of pageSize and removes on
+// request; options make the native side misbehave.
+function reviewHarness({ count = 5, pageSize = 2, backups = 1, changeOnPage = -1, stuck = false, stopAfter = -1 } = {}) {
+  let items = Array.from({ length: count }, (_, i) => ({ path: `backups/restore-recovery/restore_${i}`, kind: "restore_copy",
+    fingerprint: fingerprint(i), files: 1, bytes: 10, olderLogLines: false }));
+  const calls = [], states = [];
+  let pages = 0, removals = 0;
+  const flow = new DesktopEncryptionFlow({
+    showScreen: async () => { calls.push("screen"); },
+    begin: async () => { calls.push("begin"); },
+    run: async (name, fields) => {
+      calls.push([name, fields]);
+      if (name === "remainders") {
+        pages += 1;
+        const offset = fields.offset || 0;
+        const total = pages === changeOnPage + 1 ? items.length + 1 : items.length;
+        const shown = stuck ? [] : items.slice(offset, offset + pageSize);
+        return { offset, nextOffset: offset + shown.length, remainderCount: total, remainderBytes: 10 * items.length,
+          encryptedBackupCount: backups, remainders: shown };
+      }
+      removals += 1;
+      const outcomes = fields.remove.map((value) => ({ fingerprint: value, result: "removed" }));
+      if (removals === stopAfter) {
+        const kept = outcomes.slice(0, 1);
+        items = items.filter((item) => !kept.some((outcome) => outcome.fingerprint === item.fingerprint));
+        throw new SidecarError("DESKTOP_SIDECAR_REPORTED_ERROR", { reportedCode: "ENCRYPTION_FILE_UNSEALED",
+          removal: { outcomes: kept, remainderCount: null, errorCode: "ENCRYPTION_FILE_UNSEALED" } });
+      }
+      items = items.filter((item) => !fields.remove.includes(item.fingerprint));
+      return { outcomes, remainderCount: items.length, errorCode: "" };
+    },
+    end: async () => { calls.push("end"); },
+    onState: (state) => states.push(state),
+  });
+  return { flow, calls, states };
+}
+
+test("review reads every page, deletes only offered items and restarts when done", async () => {
+  const { flow, calls, states } = reviewHarness();
+  flow.startReview({ confirmWritersStopped: true });
+  assert.throws(() => flow.startReview({ confirmWritersStopped: true }), /DESKTOP_ENCRYPTION_BUSY/);
+  await flow.settled;
+  assert.equal(flow.getState().mode, "review");
+  assert.equal(flow.getState().phase, "review");
+  assert.equal(flow.getState().remainderCount, 5);
+  const listing = flow.takeRemainders();
+  assert.deepEqual(listing.remainders.map((item) => item.fingerprint), [0, 1, 2, 3, 4].map(fingerprint));
+  assert.deepEqual(calls.filter((call) => call[0] === "remainders").map((call) => call[1]), [{}, { offset: 2 }, { offset: 4 }]);
+  // Paths stay out of the published state.
+  assert.doesNotMatch(JSON.stringify(states), /restore-recovery/);
+  for (const bad of [undefined, { fingerprints: [fingerprint(1)] }, { confirmPermanentDeletion: true, fingerprints: [] },
+    { confirmPermanentDeletion: true, fingerprints: [fingerprint(9)] }, { confirmPermanentDeletion: false, fingerprints: [fingerprint(1)] },
+    { confirmPermanentDeletion: true, fingerprints: [fingerprint(1), fingerprint(1)] }]) {
+    assert.throws(() => flow.remove(bad), /DESKTOP_REMAINDERS_REQUEST_INVALID/);
+  }
+  flow.remove({ confirmPermanentDeletion: true, fingerprints: [fingerprint(1), fingerprint(3)] });
+  assert.throws(() => flow.takeRemainders(), /DESKTOP_REMAINDERS_UNAVAILABLE/);
+  await flow.settled;
+  assert.deepEqual(flow.getState().removal, { requested: 2, removed: 2, notRemoved: 0, errorCode: "" });
+  assert.equal(flow.getState().remainderCount, 3);
+  assert.deepEqual(flow.takeRemainders().remainders.map((item) => item.fingerprint), [0, 2, 4].map(fingerprint));
+  flow.finishReview();
+  await flow.settled;
+  assert.equal(flow.getState().phase, "complete");
+  assert.equal(calls.at(-1), "end");
+  assert.equal(flow.busy, false);
+});
+
+test("deleting needs an encrypted backup and goes 64 at a time", async () => {
+  {
+    const { flow, calls } = reviewHarness({ backups: 0 });
+    flow.startReview({ confirmWritersStopped: true });
+    await flow.settled;
+    assert.throws(() => flow.remove({ confirmPermanentDeletion: true, fingerprints: [fingerprint(0)] }), /DESKTOP_REMAINDERS_BACKUP_REQUIRED/);
+    assert.equal(calls.some((call) => call[0] === "remove"), false);
+  }
+  const { flow, calls } = reviewHarness({ count: 130, pageSize: 40 });
+  flow.startReview({ confirmWritersStopped: true });
+  await flow.settled;
+  flow.remove({ confirmPermanentDeletion: true, fingerprints: flow.takeRemainders().remainders.map((item) => item.fingerprint) });
+  await flow.settled;
+  assert.deepEqual(calls.filter((call) => call[0] === "remove").map((call) => call[1].remove.length), [64, 64, 2]);
+  assert.equal(flow.getState().remainderCount, 0);
+  assert.equal(flow.getState().removal.removed, 130);
+});
+
+test("a deletion that stops part way reports what it removed and lists again", async () => {
+  const { flow, calls } = reviewHarness({ count: 70, pageSize: 70, stopAfter: 1 });
+  flow.startReview({ confirmWritersStopped: true });
+  await flow.settled;
+  flow.remove({ confirmPermanentDeletion: true, fingerprints: flow.takeRemainders().remainders.map((item) => item.fingerprint) });
+  await flow.settled;
+  assert.deepEqual(flow.getState().removal, { requested: 70, removed: 1, notRemoved: 69, errorCode: "ENCRYPTION_FILE_UNSEALED" });
+  assert.equal(calls.filter((call) => call[0] === "remove").length, 1, "no further batches after a stop");
+  assert.equal(flow.getState().phase, "review");
+  assert.equal(flow.getState().remainderCount, 69);
+});
+
+test("a listing that changes between pages or never advances is refused", async () => {
+  for (const [options, code] of [[{ changeOnPage: 1 }, "DESKTOP_REMAINDERS_CHANGED"], [{ stuck: true }, "DESKTOP_REMAINDERS_PAGING_INVALID"]]) {
+    const { flow, calls } = reviewHarness(options);
+    flow.startReview({ confirmWritersStopped: true });
+    await flow.settled;
+    assert.equal(flow.getState().phase, "error");
+    assert.equal(flow.getState().errorCode, code);
+    assert.equal(calls.at(-1), "end", "the backend restarts");
+    // Refused at the page that shows the problem, not after many more scans.
+    assert.equal(calls.filter((call) => call[0] === "remainders").length, 2 - (options.stuck ? 1 : 0));
+    assert.throws(() => flow.takeRemainders(), /DESKTOP_REMAINDERS_UNAVAILABLE/);
+  }
+});
+
+test("review reads the real remainder records through the supervisor", async () => {
+  const records = [], launches = [], children = [];
+  let items = [0, 1, 2].map((i) => ({ kind: i === 1 ? "restore_copy" : "archive", fingerprint: fingerprint(i), files: 1 + i,
+    bytes: 100 * (i + 1), older_log_lines: i === 1, path: i === 2 ? "" : `backups/plain_${i}.zip` }));
+  let removals = 0;
+  const supervisor = sessionSupervisor(records, launches, children);
+  // Records built the way the native builders build them: snake_case,
+  // next_offset where the next page starts, remainder_count the whole total.
+  const answer = (record, proc) => {
+    if (record.command === "data_home_encryption_remainders") {
+      const offset = record.offset || 0, page = items.slice(offset, offset + 2);
+      proc.stdout.write(`${JSON.stringify({ event: "data_home_encryption_remainders_listed", protocol_version: 1,
+        remainder_count: items.length, remainder_bytes: items.reduce((n, item) => n + item.bytes, 0), encrypted_backup_count: 1,
+        offset, next_offset: offset + page.length, remainders: page })}\n`);
+      proc.finish(0);
+    } else if (record.command === "data_home_encryption_remainders_remove") {
+      removals += 1;
+      if (removals === 1) {
+        items = items.filter((item) => !record.remove.includes(item.fingerprint));
+        proc.stdout.write(`${JSON.stringify({ event: "data_home_encryption_remainders_removed", protocol_version: 1,
+          outcomes: record.remove.map((value) => ({ fingerprint: value, result: "removed" })), remainder_count: items.length, error_code: "" })}\n`);
+        proc.finish(0);
+      } else {
+        items = items.filter((item) => item.fingerprint !== record.remove[0]);
+        proc.stdout.write(`${JSON.stringify({ event: "data_home_encryption_remainders_removed", protocol_version: 1,
+          outcomes: [{ fingerprint: record.remove[0], result: "removed" }, { fingerprint: record.remove[1], result: "ENCRYPTION_REMAINDER_CHANGED" }],
+          remainder_count: null, error_code: "ENCRYPTION_NO_ENCRYPTED_BACKUP" })}\n`);
+        proc.finish(1);
+      }
+    }
+  };
+  const spawn = supervisor._spawn;
+  supervisor._spawn = (...args) => {
+    const child = spawn(...args);
+    child.stdin.on("data", (chunk) => {
+      for (const line of chunk.toString("utf8").trim().split("\n")) if (line) queueMicrotask(() => answer(JSON.parse(line), child));
+    });
+    return child;
+  };
+  const flow = new DesktopEncryptionFlow({ showScreen: async () => {}, begin: () => supervisor.beginEncryption(),
+    run: (name, fields) => supervisor.runEncryptionCommand(name, fields), end: () => supervisor.endEncryption() });
+  try {
+    await supervisor.start(goConfiguration());
+    flow.startReview({ confirmWritersStopped: true });
+    await flow.settled;
+    assert.equal(flow.getState().phase, "review", flow.getState().errorCode);
+    const listing = flow.takeRemainders();
+    assert.deepEqual(listing.remainders.map((item) => [item.fingerprint, item.path, item.olderLogLines]),
+      [[fingerprint(0), "backups/plain_0.zip", false], [fingerprint(1), "backups/plain_1.zip", true], [fingerprint(2), "", false]]);
+    assert.equal(listing.remainderBytes, 600);
+    flow.remove({ confirmPermanentDeletion: true, fingerprints: [fingerprint(0)] });
+    await flow.settled;
+    assert.deepEqual(flow.getState().removal, { requested: 1, removed: 1, notRemoved: 0, errorCode: "" });
+    assert.equal(flow.getState().remainderCount, 2);
+    flow.remove({ confirmPermanentDeletion: true, fingerprints: [fingerprint(1), fingerprint(2)] });
+    await flow.settled;
+    assert.deepEqual(flow.getState().removal, { requested: 2, removed: 1, notRemoved: 1, errorCode: "ENCRYPTION_NO_ENCRYPTED_BACKUP" });
+    assert.deepEqual(flow.takeRemainders().remainders.map((item) => item.fingerprint), [fingerprint(2)]);
+    flow.finishReview();
+    await flow.settled;
+    assert.equal(flow.getState().phase, "complete");
+    assert.equal(supervisor.state, "ready");
+  } finally {
+    for (const child of children) child.finish(4);
+    await supervisor.stop();
+  }
+});

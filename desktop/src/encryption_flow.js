@@ -1,9 +1,13 @@
 "use strict";
 
 const { SidecarError } = require("./sidecar");
+const { MAX_REMAINDER_REMOVALS } = require("./encryption_protocol");
 
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,127}$/;
-const BUSY_PHASES = new Set(["preparing", "key", "migrating", "restarting"]);
+const BUSY_PHASES = new Set(["preparing", "key", "migrating", "listing", "review", "removing", "restarting"]);
+// Pages of one listing; each is its own child process and its own scan.
+const MAX_LISTING_PAGES = 1_000;
+const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/;
 
 function safeCode(value, fallback) {
   return typeof value === "string" && CODE_PATTERN.test(value) ? value : fallback;
@@ -30,6 +34,12 @@ function exactRequest(request, field) {
 // loading page takes it once with takeKey, and it is dropped on confirm,
 // cancel or abandon. A migration that fails part way is left to ordinary
 // startup, which refuses the Home until its recovery finishes it.
+//
+// Reviewing what an encryption left in plain (mode "review") is a second
+// session of the same kind: the backend stops, the whole remainder list is
+// read page by page, the owner deletes what they choose, and the backend
+// restarts when they are done. The listing, with its paths, goes only to the
+// loading page; the published state carries counts.
 class DesktopEncryptionFlow {
   constructor({ showScreen, begin, run, end, onState = () => {} }) {
     if ([showScreen, begin, run, end, onState].some((fn) => typeof fn !== "function")) {
@@ -42,8 +52,9 @@ class DesktopEncryptionFlow {
     this._onState = onState;
     this._key = null;
     this._keyShown = false;
-    this._state = Object.freeze({ phase: "idle", revision: 0, migrated: false, remainderCount: null,
-      backendRestarted: false, errorCode: "", restartErrorCode: "" });
+    this._listing = null;
+    this._state = Object.freeze({ mode: "encrypt", phase: "idle", revision: 0, step: 0, migrated: false, remainderCount: null,
+      encryptedBackupCount: null, removal: null, backendRestarted: false, errorCode: "", restartErrorCode: "" });
     this.settled = Promise.resolve(this._state);
   }
 
@@ -54,8 +65,8 @@ class DesktopEncryptionFlow {
     if (this.busy) throw new Error("DESKTOP_ENCRYPTION_BUSY");
     // The renderer may confirm quiescence; it cannot choose roots or paths.
     if (!exactRequest(request, "confirmWritersStopped")) throw new Error("DESKTOP_ENCRYPTION_REQUEST_INVALID");
-    this._publish({ phase: "preparing", revision: this._state.revision + 1, migrated: false, remainderCount: null,
-      backendRestarted: false, errorCode: "", restartErrorCode: "" });
+    this._publish({ mode: "encrypt", phase: "preparing", revision: this._state.revision + 1, migrated: false, remainderCount: null,
+      encryptedBackupCount: null, removal: null, backendRestarted: false, errorCode: "", restartErrorCode: "" });
     this.settled = this._prepare();
     return Object.freeze({ accepted: true });
   }
@@ -122,8 +133,117 @@ class DesktopEncryptionFlow {
     this._key = null;
   }
 
+  startReview(request) {
+    if (this.busy) throw new Error("DESKTOP_ENCRYPTION_BUSY");
+    if (!exactRequest(request, "confirmWritersStopped")) throw new Error("DESKTOP_ENCRYPTION_REQUEST_INVALID");
+    this._publish({ mode: "review", phase: "listing", revision: this._state.revision + 1, migrated: false, remainderCount: null,
+      encryptedBackupCount: null, removal: null, backendRestarted: false, errorCode: "", restartErrorCode: "" });
+    this.settled = this._openReview();
+    return Object.freeze({ accepted: true });
+  }
+
+  async _openReview() {
+    let stopping = false;
+    try {
+      await this._showScreen();
+      stopping = true;
+      await this._begin();
+      await this._relist();
+      return this._state;
+    } catch (error) {
+      return this._restart({ errorCode: failureCode(error, "DESKTOP_ENCRYPTION_FAILED") }, stopping);
+    }
+  }
+
+  // _relist reads every page of the listing. Each page is a fresh scan, so
+  // the listing is refused if its total changes between pages.
+  async _relist() {
+    this._listing = null;
+    const items = [];
+    let offset = 0, first = null;
+    for (let page = 0; page < MAX_LISTING_PAGES; page += 1) {
+      const listed = await this._run("remainders", offset === 0 ? {} : { offset });
+      if (first === null) first = listed;
+      else if (listed.remainderCount !== first.remainderCount) throw new SidecarError("DESKTOP_REMAINDERS_CHANGED");
+      if (listed.offset !== offset) throw new SidecarError("DESKTOP_REMAINDERS_PAGING_INVALID");
+      items.push(...listed.remainders);
+      if (listed.nextOffset >= listed.remainderCount) {
+        if (items.length !== first.remainderCount || new Set(items.map((item) => item.fingerprint)).size !== items.length) {
+          throw new SidecarError("DESKTOP_REMAINDERS_CHANGED");
+        }
+        this._listing = Object.freeze({ remainders: Object.freeze(items), remainderBytes: first.remainderBytes,
+          encryptedBackupCount: first.encryptedBackupCount });
+        this._publish({ ...this._state, phase: "review", remainderCount: items.length,
+          encryptedBackupCount: first.encryptedBackupCount });
+        return;
+      }
+      // A page that shows nothing would never reach the end.
+      if (listed.nextOffset <= offset) throw new SidecarError("DESKTOP_REMAINDERS_PAGING_INVALID");
+      offset = listed.nextOffset;
+    }
+    throw new SidecarError("DESKTOP_REMAINDERS_PAGING_INVALID");
+  }
+
+  // takeRemainders hands the current listing to the loading page.
+  takeRemainders() {
+    if (this._state.phase !== "review" || this._listing === null) throw new Error("DESKTOP_REMAINDERS_UNAVAILABLE");
+    return this._listing;
+  }
+
+  // remove deletes the remainders the owner chose from the current listing,
+  // up to MAX_REMAINDER_REMOVALS per child. It needs a verified encrypted
+  // backup, which the native side checks again before deleting anything.
+  remove(request) {
+    if (this._state.phase !== "review" || this._listing === null) throw new Error("DESKTOP_REMAINDERS_REMOVE_NOT_ALLOWED");
+    const chosen = request && typeof request === "object" && !Array.isArray(request) &&
+      Object.keys(request).length === 2 && request.confirmPermanentDeletion === true && Array.isArray(request.fingerprints)
+      ? request.fingerprints : null;
+    const offered = new Set(this._listing.remainders.map((item) => item.fingerprint));
+    if (!chosen || chosen.length === 0 || new Set(chosen).size !== chosen.length ||
+        !chosen.every((value) => typeof value === "string" && FINGERPRINT_PATTERN.test(value) && offered.has(value))) {
+      throw new Error("DESKTOP_REMAINDERS_REQUEST_INVALID");
+    }
+    if (this._listing.encryptedBackupCount < 1) throw new Error("DESKTOP_REMAINDERS_BACKUP_REQUIRED");
+    this._listing = null;
+    this._publish({ ...this._state, phase: "removing", removal: null });
+    this.settled = this._remove([...chosen]);
+    return Object.freeze({ accepted: true });
+  }
+
+  async _remove(chosen) {
+    const outcomes = [];
+    let errorCode = "";
+    try {
+      for (let start = 0; start < chosen.length; start += MAX_REMAINDER_REMOVALS) {
+        const removed = await this._run("remove", { remove: chosen.slice(start, start + MAX_REMAINDER_REMOVALS) });
+        outcomes.push(...removed.outcomes);
+      }
+    } catch (error) {
+      errorCode = failureCode(error, "DESKTOP_ENCRYPTION_FAILED");
+      if (error instanceof SidecarError) outcomes.push(...(error.details?.removal?.outcomes || []));
+    }
+    const removed = outcomes.filter((outcome) => outcome.result === "removed").length;
+    const removal = Object.freeze({ requested: chosen.length, removed, notRemoved: chosen.length - removed, errorCode });
+    this._publish({ ...this._state, removal });
+    try {
+      await this._relist();
+      return this._state;
+    } catch (error) {
+      return this._restart({ errorCode: failureCode(error, "DESKTOP_ENCRYPTION_FAILED") });
+    }
+  }
+
+  // finishReview ends the review and restarts the backend.
+  finishReview() {
+    if (this._state.phase !== "review") throw new Error("DESKTOP_REMAINDERS_FINISH_NOT_ALLOWED");
+    this._listing = null;
+    this.settled = this._restart({});
+    return Object.freeze({ accepted: true });
+  }
+
   async _restart(outcome, stopped = true) {
     this._key = null;
+    this._listing = null;
     this._publish({ ...this._state, phase: "restarting" });
     let backendRestarted = false, restartErrorCode = "";
     if (stopped) {
@@ -135,14 +255,16 @@ class DesktopEncryptionFlow {
       }
     }
     const failed = Boolean(outcome.errorCode);
+    const review = this._state.mode === "review";
     this._publish({ ...this._state, phase: failed ? "error" : "complete", migrated: outcome.migrated === true,
-      remainderCount: Number.isSafeInteger(outcome.remainderCount) ? outcome.remainderCount : null,
+      remainderCount: review ? this._state.remainderCount : Number.isSafeInteger(outcome.remainderCount) ? outcome.remainderCount : null,
       errorCode: outcome.errorCode || "", backendRestarted, restartErrorCode });
     return this._state;
   }
 
   _publish(state) {
-    this._state = Object.freeze(state);
+    // step orders updates within a revision, as a review moves back and forth.
+    this._state = Object.freeze({ ...state, step: (this._state?.step || 0) + 1 });
     try { this._onState(this._state); } catch (_error) { /* view unavailable */ }
   }
 }

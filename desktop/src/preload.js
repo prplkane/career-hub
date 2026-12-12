@@ -68,6 +68,10 @@ contextBridge.exposeInMainWorld(
       takeKey: () => ipcRenderer.invoke("career-hub:encryption:take-key"),
       confirm: (request) => ipcRenderer.invoke("career-hub:encryption:confirm", request),
       cancel: () => ipcRenderer.invoke("career-hub:encryption:cancel"),
+      review: (request) => ipcRenderer.invoke("career-hub:encryption:review", request),
+      takeRemainders: () => ipcRenderer.invoke("career-hub:encryption:take-remainders"),
+      remove: (request) => ipcRenderer.invoke("career-hub:encryption:remove", request),
+      finishReview: () => ipcRenderer.invoke("career-hub:encryption:finish-review"),
       returnToApp: () => ipcRenderer.invoke("career-hub:encryption:return"),
       onState: (callback) => {
         const listener = (_event, state) => callback(state);

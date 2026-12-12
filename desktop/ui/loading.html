@@ -44,6 +44,22 @@
             <button id="encryption-cancel" type="button" class="secondary">Cancel</button>
           </div>
         </div>
+        <div id="remainders-panel" hidden>
+          <p id="remainders-backup-note" class="message" hidden>Make an encrypted backup before deleting anything: choose Done, then “Create local backup” in Settings, then open this review again.</p>
+          <label id="remainders-select-all-label" class="remainders-check">
+            <input id="remainders-select-all" type="checkbox">
+            <span>Select all</span>
+          </label>
+          <ul id="remainders-list" class="remainders-list"></ul>
+          <label id="remainders-confirm-label" class="remainders-check">
+            <input id="remainders-confirm" type="checkbox">
+            <span>I understand deleted copies cannot be recovered.</span>
+          </label>
+          <div class="encryption-actions">
+            <button id="remainders-delete" type="button" disabled>Delete selected</button>
+            <button id="remainders-done" type="button" class="secondary">Done</button>
+          </div>
+        </div>
         <button id="encryption-return" type="button" hidden>Return to Career Hub</button>
       </section>
       <section id="restore-panel" aria-labelledby="restore-heading" hidden>

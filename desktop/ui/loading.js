@@ -395,7 +395,23 @@ if (state === "encryption") {
   const cancelButton = document.querySelector("#encryption-cancel");
   const returnButton = document.querySelector("#encryption-return");
   const bridge = window.careerHubDesktop?.encryption;
-  const phases = ["idle", "preparing", "key", "migrating", "restarting", "complete", "error"];
+  const phases = ["idle", "preparing", "key", "migrating", "listing", "review", "removing", "restarting", "complete", "error"];
+  const remaindersPanel = document.querySelector("#remainders-panel");
+  const remaindersList = document.querySelector("#remainders-list");
+  const backupNote = document.querySelector("#remainders-backup-note");
+  const selectAll = document.querySelector("#remainders-select-all");
+  const deletionConfirm = document.querySelector("#remainders-confirm");
+  const deleteButton = document.querySelector("#remainders-delete");
+  const doneButton = document.querySelector("#remainders-done");
+  const kindLabels = Object.freeze({
+    archive: "Plain backup ZIP",
+    unrecognised_archive: "Backup ZIP Career Hub cannot read",
+    restore_copy: "Data kept from an earlier restore",
+    document_copy: "Documents kept from a document update",
+    staging: "Unfinished working copy",
+    other: "Other plain file",
+  });
+  let listing = null, listingStep = -1;
   panel.hidden = false;
   message.textContent = "Reading encryption status…";
   let current = null, keyRequested = false;
@@ -431,12 +447,87 @@ if (state === "encryption") {
       confirmButton.hidden = true;
     }
   }
+  function formatSize(bytes) {
+    if (!Number.isSafeInteger(bytes) || bytes < 1024) return `${bytes} bytes`;
+    const units = ["KB", "MB", "GB"];
+    let value = bytes / 1024, unit = 0;
+    while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+  }
+  function chosen() {
+    return [...remaindersList.querySelectorAll("input[type=checkbox]:checked")].map((box) => box.value);
+  }
+  function updateDeleteButton() {
+    deleteButton.disabled = !listing || listing.encryptedBackupCount < 1 || chosen().length === 0 || !deletionConfirm.checked;
+  }
+  function hideRemainders() {
+    remaindersList.replaceChildren();
+    remaindersPanel.hidden = true;
+    listing = null;
+  }
+  async function showRemainders(step) {
+    if (listingStep === step) return;
+    listingStep = step;
+    try {
+      const taken = await bridge.takeRemainders();
+      if (current?.phase !== "review" || current.step !== step) return;
+      listing = taken;
+    } catch (_error) {
+      message.textContent = "The list could not be read. Choose Done and try again from Settings.";
+      return;
+    }
+    remaindersList.replaceChildren(...listing.remainders.map((item) => {
+      const row = document.createElement("li");
+      const label = document.createElement("label");
+      label.className = "remainders-check";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = item.fingerprint;
+      box.disabled = listing.encryptedBackupCount < 1;
+      box.addEventListener("change", updateDeleteButton);
+      const text = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = kindLabels[item.kind] || "Plain copy";
+      const where = document.createElement("code");
+      where.textContent = item.path || "(location not shown)";
+      const facts = document.createElement("small");
+      facts.textContent = `${item.files} file${item.files === 1 ? "" : "s"} · ${formatSize(item.bytes)}` +
+        (item.olderLogLines ? " · holds intake log lines kept nowhere else" : "");
+      text.append(title, where, facts);
+      label.append(box, text);
+      row.append(label);
+      return row;
+    }));
+    const none = listing.remainders.length === 0;
+    message.textContent = none ? "No plain copies are left in this workspace." : `Plain copies left behind: ${listing.remainders.length} (${formatSize(listing.remainderBytes)}).`;
+    const removal = current.removal;
+    detail.textContent = removal
+      ? `Deleted ${removal.removed} of ${removal.requested}.` + (removal.notRemoved > 0 ? " The rest were kept: they changed or could not be removed." : "")
+      : none ? "" : "They were made before encryption and are not encrypted. Delete the ones you no longer need.";
+    code.textContent = removal?.errorCode || "";
+    code.hidden = !code.textContent;
+    backupNote.hidden = none || listing.encryptedBackupCount > 0;
+    selectAll.checked = false;
+    selectAll.disabled = none || listing.encryptedBackupCount < 1;
+    document.querySelector("#remainders-select-all-label").hidden = none;
+    document.querySelector("#remainders-confirm-label").hidden = none;
+    remaindersList.hidden = none;
+    document.querySelector("#encryption-heading").textContent = none ? "Nothing left to delete" : "Choose what to delete";
+    deletionConfirm.checked = false;
+    deleteButton.hidden = none;
+    doneButton.disabled = false;
+    remaindersPanel.hidden = false;
+    updateDeleteButton();
+  }
   function render(next) {
-    if (!next || !phases.includes(next.phase) || !Number.isSafeInteger(next.revision) ||
-        (current && next.revision < current.revision) ||
-        (current && next.revision === current.revision && phases.indexOf(next.phase) < phases.indexOf(current.phase))) return;
+    if (!next || !phases.includes(next.phase) || !Number.isSafeInteger(next.revision) || !Number.isSafeInteger(next.step) ||
+        (current && (next.revision < current.revision || (next.revision === current.revision && next.step <= current.step)))) return;
     current = next;
-    const working = ["preparing", "migrating", "restarting"].includes(next.phase);
+    if (next.mode === "review") {
+      document.querySelector("#startup-title").textContent = "Plain copies left behind";
+      document.querySelector("#encryption-heading").textContent = "Choose what to delete";
+    }
+    const working = ["preparing", "migrating", "listing", "removing", "restarting"].includes(next.phase);
     panel.setAttribute("aria-busy", String(working));
     progress.hidden = !working;
     returnButton.hidden = next.canReturn !== true;
@@ -448,6 +539,32 @@ if (state === "encryption") {
       return;
     }
     hideKey();
+    if (next.phase === "review") {
+      void showRemainders(next.step);
+      return;
+    }
+    hideRemainders();
+    if (next.phase === "listing") {
+      message.textContent = "Stopping the local service and looking for plain copies…";
+      detail.textContent = "";
+      return;
+    }
+    if (next.phase === "removing") {
+      message.textContent = "Deleting the selected copies…";
+      detail.textContent = "Keep Career Hub open.";
+      return;
+    }
+    if (next.mode === "review" && next.phase === "complete") {
+      message.textContent = "Done.";
+      detail.textContent = next.backendRestarted ? "The local service is ready." : "Return to check startup.";
+      return;
+    }
+    if (next.mode === "review" && next.phase === "error") {
+      message.textContent = "The review did not finish.";
+      detail.textContent = (next.removal ? `Deleted ${next.removal.removed} of ${next.removal.requested} before it stopped. ` : "Nothing was deleted. ") +
+        "Return to Career Hub and open the review again from Settings.";
+      return;
+    }
     if (next.phase === "preparing") {
       message.textContent = "Stopping the local service and creating your vault key…";
       detail.textContent = "Nothing is encrypted until you confirm that you saved your recovery key.";
@@ -460,7 +577,7 @@ if (state === "encryption") {
     } else if (next.phase === "complete") {
       message.textContent = "Your workspace is encrypted.";
       detail.textContent = (next.remainderCount > 0
-        ? `Plain copies made before encryption are still in your backups folder (${next.remainderCount}). Make an encrypted backup before you remove them. `
+        ? `Plain copies made before encryption are still in your backups folder (${next.remainderCount}). Make an encrypted backup, then review them from Settings. `
         : "") + (next.backendRestarted ? "The local service is ready." : "Return to check startup.");
     } else if (next.phase === "error") {
       const cancelled = next.errorCode === "DESKTOP_ENCRYPTION_CANCELLED";
@@ -486,6 +603,28 @@ if (state === "encryption") {
     }, { once: true });
     void bridge.getState().then(render).catch(unavailable);
     saved.addEventListener("change", () => { confirmButton.disabled = !saved.checked; });
+    deletionConfirm.addEventListener("change", updateDeleteButton);
+    selectAll.addEventListener("change", () => {
+      for (const box of remaindersList.querySelectorAll("input[type=checkbox]")) box.checked = selectAll.checked && !box.disabled;
+      updateDeleteButton();
+    });
+    deleteButton.addEventListener("click", async () => {
+      const fingerprints = chosen();
+      if (fingerprints.length === 0 || !deletionConfirm.checked) return;
+      deleteButton.disabled = true;
+      doneButton.disabled = true;
+      try { await bridge.remove({ confirmPermanentDeletion: true, fingerprints }); } catch (_error) {
+        message.textContent = "Deleting could not be started. Choose Done and check again from Settings.";
+        doneButton.disabled = false;
+      }
+    });
+    doneButton.addEventListener("click", async () => {
+      doneButton.disabled = true;
+      deleteButton.disabled = true;
+      try { await bridge.finishReview(); } catch (_error) {
+        message.textContent = "Career Hub could not finish. Close and reopen the app.";
+      }
+    });
     confirmButton.addEventListener("click", async () => {
       if (!saved.checked) return;
       confirmButton.disabled = true;
