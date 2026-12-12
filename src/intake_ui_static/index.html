@@ -2227,6 +2227,25 @@
           <button type="button" class="secondary-button compact-button" id="desktop-backup-start" disabled>Create local backup</button>
         </div>
       </section>
+      <section class="settings-section" id="desktop-encryption-settings" aria-labelledby="desktop-encryption-title" hidden>
+        <div class="settings-section-heading">
+          <h3 id="desktop-encryption-title">Encryption at rest</h3>
+          <p id="desktop-encryption-summary">Encrypt every file in this Data Home with a key kept in Windows Credential Manager. You get a recovery key, shown once, that opens the workspace if this PC or its Windows account is lost.</p>
+        </div>
+        <div id="desktop-encryption-controls">
+          <label class="desktop-update-preference" for="desktop-encryption-confirm">
+            <input id="desktop-encryption-confirm" type="checkbox">
+            <span><strong>Other Career Hub copies and data-editing tools are closed</strong><small>Career Hub stops its own service while it encrypts. Close any other tools writing to this Data Home yourself.</small></span>
+          </label>
+          <div class="desktop-update-status" aria-live="polite" aria-atomic="true">
+            <span id="desktop-encryption-status">Save your work before starting.</span>
+            <code id="desktop-encryption-error" hidden></code>
+          </div>
+          <div class="desktop-update-actions">
+            <button type="button" class="secondary-button compact-button" id="desktop-encryption-start" disabled>Encrypt this workspace</button>
+          </div>
+        </div>
+      </section>
       <section class="settings-section" id="desktop-restore-settings" aria-labelledby="desktop-restore-title" hidden>
         <div class="settings-section-heading">
           <h3 id="desktop-restore-title">Restore local backup</h3>

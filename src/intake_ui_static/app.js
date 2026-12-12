@@ -43,6 +43,7 @@ import {
 import { initHelpCenter } from "./features/help.js";
 import { initDesktopUpdates } from "./features/desktop_updates.js";
 import { initDesktopBackups } from "./features/desktop_backups.js";
+import { initDesktopEncryption } from "./features/desktop_encryption.js";
 import { initVaultExport } from "./features/vault_export.js";
 import { initDesktopAgent } from "./features/desktop_agent.js";
 import { initExtensionPairing } from "./features/extension_pairing.js";
@@ -2904,6 +2905,7 @@ async function initialize() {
     initApplicationHelperConfiguration();
     initDesktopUpdates();
     initDesktopBackups();
+    initDesktopEncryption(api);
     void initVaultExport();
     initDesktopAgent();
     initExtensionPairing(api);

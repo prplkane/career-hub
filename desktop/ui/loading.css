@@ -61,7 +61,39 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-#backup-panel, #restore-panel { margin-top: 1.5rem; }
+#backup-panel, #restore-panel, #encryption-panel { margin-top: 1.5rem; }
+#encryption-panel h2 { font-size: 1rem; }
+#encryption-panel .message { font-size: 0.9rem; margin-top: 1rem; }
+#encryption-progress { width: 100%; accent-color: #17342c; height: 6px; }
+#encryption-progress[hidden], #encryption-key-panel[hidden] { display: none; }
+#encryption-key {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  column-gap: 1.6rem;
+  justify-content: start;
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #17342c;
+  border-radius: 6px;
+  background: #f4f8f5;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  line-height: 1.7;
+  user-select: all;
+}
+#encryption-key-confirmation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+#encryption-key-saved { margin: 0.3rem 0 0; }
+.encryption-actions { display: flex; gap: 0.75rem; margin-top: 1rem; flex-wrap: wrap; }
+button.secondary { background: transparent; color: #17342c; border: 1px solid #17342c; }
 #backup-panel h2, #restore-panel h2 { font-size: 1rem; }
 #backup-panel .message, #restore-panel .message { font-size: 0.9rem; margin-top: 1rem; }
 #backup-progress, #restore-progress { width: 100%; accent-color: #17342c; height: 6px; }

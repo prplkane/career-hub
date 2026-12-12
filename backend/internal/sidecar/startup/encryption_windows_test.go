@@ -4,10 +4,12 @@ package startup
 
 import (
 	"bytes"
+	"careerhub.local/backend/internal/sidecar/readonly"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -350,6 +352,16 @@ func wantEncryptedHome(t *testing.T, start protocol.StartRecord) {
 	// documents/ keeps its own encryption: it is copied as it was.
 	if _, err := os.Stat(filepath.Join(start.DataRoot, "documents", "ledger.chdoc")); err != nil {
 		t.Fatal("documents", err)
+	}
+	// The app learns the Home is encrypted from the runtime facts.
+	workspace, err := readonly.Open(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := workspace.RuntimeInfo(context.Background())
+	var runtime map[string]any
+	if err != nil || json.Unmarshal(facts, &runtime) != nil || runtime["data_home_encryption"] != "encrypted" || fmt.Sprint(runtime["data_home_format_version"]) != "3" {
+		t.Fatal("runtime facts", string(facts), err)
 	}
 }
 

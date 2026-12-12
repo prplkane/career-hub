@@ -383,6 +383,136 @@ if (state === "backup") {
   } else unavailable();
 }
 
+if (state === "encryption") {
+  document.querySelector("#startup-title").textContent = "Encrypt your workspace";
+  const panel = document.querySelector("#encryption-panel");
+  const detail = document.querySelector("#encryption-detail");
+  const progress = document.querySelector("#encryption-progress");
+  const keyPanel = document.querySelector("#encryption-key-panel");
+  const keyText = document.querySelector("#encryption-key");
+  const saved = document.querySelector("#encryption-key-saved");
+  const confirmButton = document.querySelector("#encryption-confirm");
+  const cancelButton = document.querySelector("#encryption-cancel");
+  const returnButton = document.querySelector("#encryption-return");
+  const bridge = window.careerHubDesktop?.encryption;
+  const phases = ["idle", "preparing", "key", "migrating", "restarting", "complete", "error"];
+  panel.hidden = false;
+  message.textContent = "Reading encryption status…";
+  let current = null, keyRequested = false;
+  function hideKey() {
+    keyText.replaceChildren();
+    keyPanel.hidden = true;
+  }
+  async function showKey() {
+    if (keyRequested) return;
+    keyRequested = true;
+    try {
+      const key = await bridge.takeKey();
+      if (current?.phase !== "key") return;
+      // Three rows of three groups, the way it is easiest to copy down.
+      keyText.replaceChildren(...key.recoveryKey.split("-").map((group) => {
+        const cell = document.createElement("span");
+        cell.textContent = group;
+        return cell;
+      }));
+      saved.checked = false;
+      confirmButton.disabled = true;
+      keyPanel.hidden = false;
+      message.textContent = "Save your recovery key before Career Hub encrypts anything.";
+      detail.textContent = "";
+    } catch (_error) {
+      // Shown once: after a reload the key cannot be shown again.
+      message.textContent = "The recovery key can’t be shown again.";
+      detail.textContent = "Nothing has been encrypted yet. Cancel and start again from Settings to get a new key.";
+      keyText.replaceChildren();
+      keyPanel.hidden = false;
+      document.querySelector("#encryption-key-confirmation").hidden = true;
+      keyText.hidden = true;
+      confirmButton.hidden = true;
+    }
+  }
+  function render(next) {
+    if (!next || !phases.includes(next.phase) || !Number.isSafeInteger(next.revision) ||
+        (current && next.revision < current.revision) ||
+        (current && next.revision === current.revision && phases.indexOf(next.phase) < phases.indexOf(current.phase))) return;
+    current = next;
+    const working = ["preparing", "migrating", "restarting"].includes(next.phase);
+    panel.setAttribute("aria-busy", String(working));
+    progress.hidden = !working;
+    returnButton.hidden = next.canReturn !== true;
+    returnButton.disabled = false;
+    code.textContent = [...new Set([next.errorCode, next.restartErrorCode].filter((value) => value && value !== "DESKTOP_ENCRYPTION_CANCELLED"))].join(" · ");
+    code.hidden = !code.textContent;
+    if (next.phase === "key") {
+      void showKey();
+      return;
+    }
+    hideKey();
+    if (next.phase === "preparing") {
+      message.textContent = "Stopping the local service and creating your vault key…";
+      detail.textContent = "Nothing is encrypted until you confirm that you saved your recovery key.";
+    } else if (next.phase === "migrating") {
+      message.textContent = "Encrypting your workspace…";
+      detail.textContent = "Career Hub first saves a plain backup, then encrypts every file and checks it. This can take several minutes; keep the app open. If it is interrupted, Career Hub finishes the job the next time it starts.";
+    } else if (next.phase === "restarting") {
+      message.textContent = "Restarting the local service…";
+      detail.textContent = "";
+    } else if (next.phase === "complete") {
+      message.textContent = "Your workspace is encrypted.";
+      detail.textContent = (next.remainderCount > 0
+        ? `Plain copies made before encryption are still in your backups folder (${next.remainderCount}). Make an encrypted backup before you remove them. `
+        : "") + (next.backendRestarted ? "The local service is ready." : "Return to check startup.");
+    } else if (next.phase === "error") {
+      const cancelled = next.errorCode === "DESKTOP_ENCRYPTION_CANCELLED";
+      message.textContent = cancelled ? "Encryption cancelled." : next.migrated ? "Encryption finished, but the local service did not restart." : "Encryption did not finish.";
+      detail.textContent = cancelled
+        ? "Your workspace was not changed. The recovery key you saw will not be used; you get a new one if you start again."
+        : "Nothing was deleted. Return to Career Hub: if encryption was interrupted part way, startup offers to finish it.";
+    } else {
+      message.textContent = "No encryption has been started in this app session.";
+      detail.textContent = "Open Settings in your workspace to encrypt it.";
+    }
+  }
+  function unavailable() {
+    message.textContent = "Encryption status could not be read. Do not start encryption again.";
+    detail.textContent = "The operation may still be running. Wait for a status update. If it remains unavailable, close and reopen Career Hub.";
+    progress.hidden = true;
+  }
+  if (bridge) {
+    const unsubscribe = bridge.onState(render);
+    window.addEventListener("beforeunload", () => {
+      keyText.replaceChildren();
+      if (typeof unsubscribe === "function") unsubscribe();
+    }, { once: true });
+    void bridge.getState().then(render).catch(unavailable);
+    saved.addEventListener("change", () => { confirmButton.disabled = !saved.checked; });
+    confirmButton.addEventListener("click", async () => {
+      if (!saved.checked) return;
+      confirmButton.disabled = true;
+      cancelButton.disabled = true;
+      hideKey();
+      try { await bridge.confirm({ recoveryKeySaved: true }); } catch (_error) {
+        message.textContent = "Encryption could not be started. Return to Career Hub to check startup; do not repeat the request.";
+      }
+    });
+    cancelButton.addEventListener("click", async () => {
+      confirmButton.disabled = true;
+      cancelButton.disabled = true;
+      hideKey();
+      try { await bridge.cancel(); } catch (_error) {
+        message.textContent = "Cancelling could not be confirmed. Close and reopen Career Hub.";
+      }
+    });
+    returnButton.addEventListener("click", async () => {
+      returnButton.disabled = true;
+      try { await bridge.returnToApp(); } catch (_error) {
+        detail.textContent = "Career Hub could not reopen the workspace. Close and reopen the app.";
+        returnButton.disabled = false;
+      }
+    });
+  } else unavailable();
+}
+
 if (state === "restore") {
   document.querySelector("#startup-title").textContent = "Restore local backup";
   const panel = document.querySelector("#restore-panel"), detail = document.querySelector("#restore-detail");

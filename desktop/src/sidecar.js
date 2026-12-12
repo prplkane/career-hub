@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 const { sidecarLaunchOptions } = require("./launch_configuration");
 const { BACKUP_RESULT_FIELDS, backupOptions, backupResult, absentBackupResult } = require("./backup_protocol");
 const { RESTORE_RESULT_FIELDS, isRestoreEvent, restoreOptions, restoreResult, absentRestoreResult } = require("./restore_protocol");
-const { ENCRYPTION_COMMANDS, ENCRYPTION_RESULT_FIELDS, encryptionResult, isEncryptionEvent } = require("./encryption_protocol");
+const { ENCRYPTION_COMMANDS, ENCRYPTION_RESULT_FIELDS, encryptionRequestFields, encryptionResult, isEncryptionEvent } = require("./encryption_protocol");
 
 const PROTOCOL_VERSION = 1;
 const MAX_PROTOCOL_RECORD_BYTES = 8 * 1024;
@@ -458,6 +458,7 @@ class SidecarSupervisor extends EventEmitter {
     this._runningConfiguration = null;
     this._backupOperation = null;
     this._restoreOperation = null;
+    this._encryptionOperation = null;
     this._restoreRecoveryConfiguration = null;
   }
 
@@ -485,6 +486,7 @@ class SidecarSupervisor extends EventEmitter {
   }
 
   get restoreInProgress() { return this._restoreOperation !== null; }
+  get encryptionInProgress() { return this._encryptionOperation !== null; }
   get maintenanceInProgress() { return this.backupInProgress || this.restoreInProgress; }
 
   // This is only permission to attempt explicitly confirmed recovery, not proof
@@ -495,6 +497,7 @@ class SidecarSupervisor extends EventEmitter {
   }
 
   _assertNoMaintenanceOperation() {
+    if (this.encryptionInProgress) throw new SidecarError("DESKTOP_ENCRYPTION_BUSY");
     if (this.restoreInProgress) throw new SidecarError("DESKTOP_RESTORE_BUSY");
     if (this.backupInProgress) throw new SidecarError("DESKTOP_BACKUP_BUSY");
   }
@@ -773,6 +776,50 @@ class SidecarSupervisor extends EventEmitter {
     }
   }
 
+  // Host-only encryption session: beginEncryption stops the owned backend so
+  // each encryption command can claim the Home in its own child, and keeps
+  // the configuration that started it; endEncryption starts it again. Nothing
+  // else may claim the Home in between. The renderer supplies no paths.
+  async beginEncryption() {
+    this._assertNoMaintenanceOperation();
+    const configuration = this._runningConfiguration;
+    if (!this.ownsChild || this._state !== "ready" || configuration?.mode !== "go-bootstrap") {
+      throw new SidecarError("DESKTOP_ENCRYPTION_NOT_READY");
+    }
+    const operation = { configuration, cancelled: false };
+    this._encryptionOperation = operation;
+    await this._stopOwnedChild({ graceful: true });
+    // An unreaped child keeps the session open: no successor may claim the
+    // Home until the old handle is proven exited.
+    if (this.ownsChild || this._state !== "idle") throw new SidecarError("DESKTOP_SIDECAR_ALREADY_OWNED");
+    if (operation.cancelled) throw new SidecarError("DESKTOP_ENCRYPTION_CANCELLED");
+    return Object.freeze({ accepted: true });
+  }
+
+  async runEncryptionCommand(name, fields = {}) {
+    const operation = this._encryptionOperation;
+    if (!operation || operation.cancelled || this.ownsChild || this._state !== "idle") {
+      throw new SidecarError("DESKTOP_ENCRYPTION_NOT_READY");
+    }
+    const entry = Object.hasOwn(ENCRYPTION_COMMANDS, name) ? ENCRYPTION_COMMANDS[name] : null;
+    const extra = entry && encryptionRequestFields(entry.command, fields);
+    if (!extra) throw new SidecarError("DESKTOP_ENCRYPTION_REQUEST_INVALID");
+    const { executablePath, deploymentRoot, dataRoot, channel } = operation.configuration;
+    return this._runMaintenance({ executablePath, deploymentRoot, expectedEvent: entry.event,
+      record: { ...extra, command: entry.command, protocol_version: PROTOCOL_VERSION, data_root: dataRoot,
+        resource_root: deploymentRoot, channel, confirm_writers_stopped: true } });
+  }
+
+  async endEncryption() {
+    const operation = this._encryptionOperation;
+    if (!operation) throw new SidecarError("DESKTOP_ENCRYPTION_NOT_READY");
+    if (this.ownsChild || this._state !== "idle") throw new SidecarError("DESKTOP_SIDECAR_ALREADY_OWNED");
+    this._encryptionOperation = null;
+    if (operation.cancelled) throw new SidecarError("DESKTOP_ENCRYPTION_CANCELLED");
+    const ready = await this._start(operation.configuration);
+    return Object.freeze({ origin: ready.origin });
+  }
+
   async restoreBackup(options) {
     this._assertNoMaintenanceOperation();
     const selection = restoreOptions(options);
@@ -974,6 +1021,7 @@ class SidecarSupervisor extends EventEmitter {
   async stop() {
     if (this._backupOperation) this._backupOperation.cancelled = true;
     if (this._restoreOperation) this._restoreOperation.cancelled = true;
+    if (this._encryptionOperation) this._encryptionOperation.cancelled = true;
     await this._stopOwnedChild({ graceful: true });
   }
 

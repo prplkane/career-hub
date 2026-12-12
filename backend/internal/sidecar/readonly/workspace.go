@@ -126,23 +126,30 @@ func (w *Workspace) MatchesStart(start protocol.StartRecord) bool {
 // reserve the namespace or replace process ownership. Startup uses it around
 // explicit preparation, including after that service finishes native cleanup.
 func (w *Workspace) CheckAdmission() error {
+	_, err := w.admittedHome()
+	return err
+}
+
+// admittedHome checks admission like CheckAdmission and returns what it
+// read about the admitted Home.
+func (w *Workspace) admittedHome() (*datahome.Info, error) {
 	if w == nil || w.dataHomeID == "" {
-		return fail("DATA_HOME_UNAVAILABLE")
+		return nil, fail("DATA_HOME_UNAVAILABLE")
 	}
 	if _, err := validateRoots(w.start); err != nil {
-		return err
+		return nil, err
 	}
 	info, err := datahome.Inspect(w.start.DataRoot, &w.start.Channel)
 	if err != nil {
-		return admissionError(err)
+		return nil, admissionError(err)
 	}
 	if info == nil || !info.Initialized {
-		return fail("DATA_HOME_UNAVAILABLE")
+		return nil, fail("DATA_HOME_UNAVAILABLE")
 	}
 	if info.DataHomeID != w.dataHomeID {
-		return fail("DATA_HOME_IDENTITY_CHANGED")
+		return nil, fail("DATA_HOME_IDENTITY_CHANGED")
 	}
-	return nil
+	return info, nil
 }
 
 // Registry returns a fresh independently owned catalog payload. Admission is

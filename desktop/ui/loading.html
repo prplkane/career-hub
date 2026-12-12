@@ -27,6 +27,25 @@
         <p class="message">Interrupted operations may leave temporary copies in your Data Home. Encrypted documents still require existing local keys; the ZIP alone is not a portable recovery kit.</p>
         <button id="backup-return" type="button" hidden>Return to Career Hub</button>
       </section>
+      <section id="encryption-panel" aria-labelledby="encryption-heading" hidden>
+        <h2 id="encryption-heading">Encryption status</h2>
+        <progress id="encryption-progress" aria-label="Encrypting the workspace" hidden></progress>
+        <p id="encryption-detail" class="message"></p>
+        <div id="encryption-key-panel" hidden>
+          <p class="message">Your recovery key. It opens this workspace if this PC or its Windows account is lost, or on a new PC. Career Hub shows it only once and never stores it.</p>
+          <code id="encryption-key" aria-label="Recovery key, nine groups of four characters"></code>
+          <p class="message">Write it on paper or save it in a password manager, somewhere outside this PC.</p>
+          <label id="encryption-key-confirmation">
+            <input id="encryption-key-saved" type="checkbox">
+            <span>I saved my recovery key somewhere safe, outside this PC.</span>
+          </label>
+          <div class="encryption-actions">
+            <button id="encryption-confirm" type="button" disabled>Encrypt workspace</button>
+            <button id="encryption-cancel" type="button" class="secondary">Cancel</button>
+          </div>
+        </div>
+        <button id="encryption-return" type="button" hidden>Return to Career Hub</button>
+      </section>
       <section id="restore-panel" aria-labelledby="restore-heading" hidden>
         <h2 id="restore-heading">Restore status</h2>
         <progress id="restore-progress" aria-label="Restoring and verifying the archive" hidden></progress>

@@ -11,7 +11,7 @@ const LOADING_SCHEME = Object.freeze({
     standard: true,
   }),
 });
-const LOADING_STATES = new Set(["backup", "restore", "error", "ready", "starting"]);
+const LOADING_STATES = new Set(["backup", "encryption", "restore", "error", "ready", "starting"]);
 const ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,127}$/;
 const LOADING_CSP = [
   "default-src 'none'",

@@ -62,6 +62,19 @@ contextBridge.exposeInMainWorld(
         return () => ipcRenderer.removeListener("career-hub:restores:state", listener);
       },
     }),
+    encryption: Object.freeze({
+      getState: () => ipcRenderer.invoke("career-hub:encryption:get-state"),
+      start: (request) => ipcRenderer.invoke("career-hub:encryption:start", request),
+      takeKey: () => ipcRenderer.invoke("career-hub:encryption:take-key"),
+      confirm: (request) => ipcRenderer.invoke("career-hub:encryption:confirm", request),
+      cancel: () => ipcRenderer.invoke("career-hub:encryption:cancel"),
+      returnToApp: () => ipcRenderer.invoke("career-hub:encryption:return"),
+      onState: (callback) => {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on("career-hub:encryption:state", listener);
+        return () => ipcRenderer.removeListener("career-hub:encryption:state", listener);
+      },
+    }),
     backups: Object.freeze({
       getState: () => ipcRenderer.invoke("career-hub:backups:get-state"),
       start: (request) => ipcRenderer.invoke("career-hub:backups:start", request),
