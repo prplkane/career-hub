@@ -2,6 +2,9 @@
 
 const params = new URLSearchParams(window.location.search);
 const state = params.get("state") || "starting";
+// Equipment-style label in the header: which job this screen is doing.
+document.querySelector("#startup-mode").textContent = ({ backup: "BACKUP", encryption: "ENCRYPTION", restore: "RESTORE",
+  error: "ATTENTION" })[state] || "STARTUP";
 const errorCode = params.get("error_code") || "";
 const message = document.querySelector("#startup-message");
 const code = document.querySelector("#startup-code");

@@ -127,6 +127,20 @@ REVIEWED_BINARY_SHA256 = {
     ),
     # Installer animation in the app's Ink & paper style, drawn from the design
     # tokens, the bundled IBM Plex fonts and favicon.svg.
+    # Copies of the bundled IBM Plex faces for the desktop startup page;
+    # desktop/tests/loading_style.test.js keeps them identical to the originals.
+    "desktop/ui/fonts/IBMPlexSans-Regular.woff2": (
+        "ba711a3085ff9f27440b6b9c4550cfc47c97bf36591d5da958b975bb3add8c1a"
+    ),
+    "desktop/ui/fonts/IBMPlexSans-SemiBold.woff2": (
+        "f78048030eab62e860efa39a0df79e2e5581bf122eb95b9bc42c0b8a4988d205"
+    ),
+    "desktop/ui/fonts/IBMPlexMono-Regular.woff2": (
+        "ba204497f16b6d334cee9d1e963a831b73e3a56e1d6300a8489d18df7214b350"
+    ),
+    "desktop/ui/fonts/IBMPlexMono-Bold.woff2": (
+        "ea576f38d05cc44cca48c45314984beb8cc1d2b886f58e1dce99f15dc344eb1d"
+    ),
     "desktop/assets/installing.gif": (
         "9bb0b7beb5f445d20e137f2e9cf648301364e3023ead47bc0092248e8693fb9f"
     ),

@@ -17,11 +17,28 @@ const LOADING_CSP = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
+  "font-src 'self'",
+  "img-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
+const FONT_FILES = ["IBMPlexSans-Regular", "IBMPlexSans-SemiBold", "IBMPlexMono-Regular", "IBMPlexMono-Bold"];
 const ASSETS = Object.freeze({
+  ...Object.fromEntries(FONT_FILES.map((name) => [`/fonts/${name}.woff2`,
+    Object.freeze({ contentType: "font/woff2", filename: `fonts/${name}.woff2` })])),
+  "/loading-theme.js": Object.freeze({
+    contentType: "text/javascript; charset=utf-8",
+    filename: "loading-theme.js",
+  }),
+  "/logo.svg": Object.freeze({
+    contentType: "image/svg+xml",
+    filename: "logo.svg",
+  }),
+  "/tokens.css": Object.freeze({
+    contentType: "text/css; charset=utf-8",
+    filename: "tokens.css",
+  }),
   "/loading.css": Object.freeze({
     contentType: "text/css; charset=utf-8",
     filename: "loading.css",

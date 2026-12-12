@@ -291,9 +291,15 @@ function runPrimaryInstance() {
   // (the loading page, another frame) sees "nothing saved".
   ipcMain.on("career-hub:ui-preferences:read", (event, ...args) => {
     try {
-      event.returnValue = args.length === 0 && isOwnedAppPageSender(event)
-        ? { ...uiPreferenceStore?.read(), systemLanguage: app.getPreferredSystemLanguages()[0] }
-        : null;
+      if (args.length === 0 && isOwnedAppPageSender(event)) {
+        event.returnValue = { ...uiPreferenceStore?.read(), systemLanguage: app.getPreferredSystemLanguages()[0] };
+      } else if (args.length === 0 && isLoadingPageSender(event)) {
+        // The startup page only needs the theme, so it matches the workspace.
+        const theme = uiPreferenceStore?.read()?.["careerHub.theme"];
+        event.returnValue = typeof theme === "string" ? { "careerHub.theme": theme } : {};
+      } else {
+        event.returnValue = null;
+      }
     } catch (_error) {
       event.returnValue = null;
     }
