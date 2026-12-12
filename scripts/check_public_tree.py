@@ -125,6 +125,11 @@ REVIEWED_BINARY_SHA256 = {
     "desktop/assets/career-hub.ico": (
         "cbaadda77d0ac0d37034507a2962d8608e9abeca274ed472f0405fc9c91e4b09"
     ),
+    # Installer animation in the app's Ink & paper style, drawn from the design
+    # tokens, the bundled IBM Plex fonts and favicon.svg.
+    "desktop/assets/installing.gif": (
+        "9bb0b7beb5f445d20e137f2e9cf648301364e3023ead47bc0092248e8693fb9f"
+    ),
     "extension/icons/icon-16.png": (
         "c81d7f9655c70259d6b728ab7b0548624cb026282f9587530f9199fda34a383a"
     ),

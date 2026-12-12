@@ -3,6 +3,8 @@
 const path = require("node:path");
 
 const APP_ICON = path.resolve(__dirname, "..", "assets", "career-hub.ico");
+// Shown by Setup.exe while it installs, in place of Squirrel's stock animation.
+const INSTALLING_ANIMATION = path.resolve(__dirname, "..", "assets", "installing.gif");
 const APP_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const DATA_DIRECTORY_NAME = "CareerHub";
 const SQUIRREL_EVENTS = Object.freeze(
@@ -100,6 +102,7 @@ function windowsInstallerConfig({ appVersion, channel, sidecarRuntime = "go" }) 
   return Object.freeze({
     authors: "Career Hub Contributors",
     description: "Local-first career application workspace.",
+    loadingGif: INSTALLING_ANIMATION,
     name: identity.packageName,
     noDelta: true,
     noMsi: true,
