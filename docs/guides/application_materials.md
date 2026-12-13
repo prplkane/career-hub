@@ -21,6 +21,16 @@ commit boundary: it saves the current typed draft, reruns source/evidence
 validation, and creates the file only when the checks pass. Nothing in this
 workflow uploads a file, submits an application, or records `Applied`.
 
+On desktop, wait for the save result and chosen filename. A canceled or
+interrupted save can be retried. In a browser, check the downloads list to
+confirm completion. A verified local artifact can exist even if you cancel
+the separate download.
+
+The fact check treats identifiers such as K8s and quantities such as 8 and
+8x as distinct. Only the cited evidence for that field can support a claim.
+When Professional Summary is off, a new draft leaves its references empty.
+The selected experience and project bullets keep their own evidence.
+
 ## Ownership Boundary
 
 For resumes, code owns:
@@ -108,14 +118,16 @@ and PDF share the same 0.5-inch content boundary and contact geometry.
 ## Agent Interface
 
 Agents should not reread a broad Vault inventory or assemble OOXML manually.
-Use the verified `career-hub-agent` client. Set `$agent` to its `executablePath`
-and `$server` to its current `server` from the desktop app's **Settings > Local
-agent connection** (the server address changes after a restart):
+**Build with AI** copies a command for the selected job. Running it reads the
+current saved material and its allowed evidence. The button makes no AI call.
+For the examples below, set `$agent` to the verified client path and
+`$connection` to the connection file from **Settings > Local agent connection**.
+Refresh these values after a service restart.
 
 ```powershell
-& $agent material-context --server $server --job-id <job_id> --kind <resume|cover_letter>
-& $agent save-material --server $server --job-id <job_id> --kind <resume|cover_letter> --expected-revision <n> --payload-file <json>
-& $agent render-material --server $server --job-id <job_id> --kind <resume|cover_letter> --format <docx|pdf|txt>
+& $agent material-context --connection $connection --job-id <job_id> --kind <resume|cover_letter>
+& $agent save-material --connection $connection --job-id <job_id> --kind <resume|cover_letter> --expected-revision <n> --payload-file <json>
+& $agent render-material --connection $connection --job-id <job_id> --kind <resume|cover_letter> --format <docx|pdf|txt>
 ```
 
 `material-context` returns the complete typed draft, a bounded evidence catalog,

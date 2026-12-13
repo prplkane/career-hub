@@ -10,6 +10,12 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- Experience, Projects and Education keep unsaved entries across navigation
+  and warn before closing or refreshing with changes.
+- Material checks distinguish quantities from digits in names and multipliers.
+  Turning off the resume summary also omits its evidence references.
+- Switching jobs while a draft loads keeps the new editor usable. Both editors
+  can copy the native agent command and report the actual desktop save outcome.
 - On Windows, `npm run build:local` creates a Dev installer from uncommitted
   working files. The installer keeps updates disabled and uses the Dev Data Home.
 - Choosing another resume while an upload finishes keeps the new file's format notice.

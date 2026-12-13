@@ -38,6 +38,11 @@ only; records, identifiers and API values retain their stored form. Settings
 also provides the verified native agent client path and current service address.
 Refresh that connection after every service restart.
 
+In **Experience**, **Projects** and **Education**, you can leave a page and
+return to an unsaved entry. **Save** writes the record and **Cancel** discards
+the draft. Reloading or closing the window asks before discarding changes.
+Drafts stay in memory until you save them.
+
 ## Open A Job Posting From The Feed
 
 In **Jobs > Job Feed**, use the prominent **Open posting** link to open the

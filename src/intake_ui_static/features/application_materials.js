@@ -9,6 +9,7 @@ import { api } from "../ui/api.js";
 import { formatRequestError } from "../ui/primitives.js";
 import { canManageApplicationMaterials } from "./applications.js";
 import { MaterialReview } from "./material_review.js";
+import { exportSaveMessage, saveBlob } from "./vault_export.js";
 import {
   coverLetterIssueSummary,
   materialIssueSummary,
@@ -36,6 +37,8 @@ let confirmReviewNavigation = null;
 let coverLetterSummary = null;
 let selectJob = null;
 let switchView = null;
+// History can reopen a job while an earlier request for the same job is still pending.
+let materialGeneration = 0;
 
 const materialReviews = {
   resume: new MaterialReview({ root: document.querySelector("#resume-material-fact-review"), api, kind: "resume", onChange: updateMaterialReviewControls }),
@@ -59,10 +62,7 @@ function updateMaterialReviewControls() {
     const draftBlocked = !editor || loading || (resume && (!editor.persisted || dirty || !editor.validation?.ready_to_export));
     buttons.forEach((button) => { button.disabled = draftBlocked || review.busy || (editor?.persisted && !dirty && review.blocksExport); });
     const agentButton = resume ? elements.copyResumeAiCommand : elements.copyCoverLetterAiCommand;
-    agentButton.disabled = !editor || loading || review.busy || review.supported || Boolean(review.error);
-    agentButton.dataset.tooltip = review.supported
-      ? "The agent adapter is not yet available in this Go migration preview. Edit this draft here."
-      : "Copy the bounded Career Hub agent command. No external AI call is made by the browser.";
+    agentButton.disabled = !editor || loading;
   }
 }
 
@@ -75,6 +75,7 @@ function markResumePlanDirty() {
 }
 
 async function loadResumePlan({ force = false } = {}) {
+  const generation = materialGeneration;
   const jobId = state.resumePlanJobId;
   if (!jobId || state.resumePlanLoading) return;
   if (!force && state.resumePlanEditor?.plan?.job_id === jobId) return;
@@ -84,7 +85,7 @@ async function loadResumePlan({ force = false } = {}) {
   renderResumePlan();
   try {
     const editor = await requestJson(`/api/jobs/${encodeURIComponent(jobId)}/resume-plan`);
-    if (state.resumePlanJobId !== jobId) return;
+    if (generation !== materialGeneration) return;
     state.resumePlanEditor = editor;
     state.resumePlanDirty = false;
     elements.resumePlanWorkspace.open = editor.plan?.status !== "approved";
@@ -92,12 +93,12 @@ async function loadResumePlan({ force = false } = {}) {
       ? "Saved content selection loaded."
       : "Choose only the evidence that belongs in this resume.";
   } catch (error) {
-    if (state.resumePlanJobId !== jobId) return;
+    if (generation !== materialGeneration) return;
     state.resumePlanEditor = null;
     elements.resumePlanMessage.className = "form-message error";
     elements.resumePlanMessage.textContent = formatRequestError(error);
   } finally {
-    if (state.resumePlanJobId === jobId) {
+    if (generation === materialGeneration) {
       state.resumePlanLoading = false;
       renderResumePlan();
     }
@@ -312,6 +313,7 @@ function focusResumePlanIssueFromError(error) {
 }
 
 async function saveCurrentResumePlan(approve) {
+  const generation = materialGeneration;
   const editor = state.resumePlanEditor;
   const jobId = state.resumePlanJobId;
   if (!editor || !jobId || state.resumePlanLoading) return;
@@ -341,6 +343,7 @@ async function saveCurrentResumePlan(approve) {
         plan: editor.plan,
       }),
     });
+    if (generation !== materialGeneration) return;
     state.resumePlanEditor = saved;
     state.resumePlanDirty = false;
     const job = state.jobs.find((item) => item.id === jobId);
@@ -356,18 +359,22 @@ async function saveCurrentResumePlan(approve) {
       : "Selection progress saved.";
     toast.show({ message: approve ? "Resume content selected." : "Selection progress saved." });
   } catch (error) {
+    if (generation !== materialGeneration) return;
     if (!focusResumePlanIssueFromError(error)) {
       elements.resumePlanMessage.className = "form-message error";
       elements.resumePlanMessage.textContent = formatRequestError(error);
     }
   } finally {
-    state.resumePlanLoading = false;
-    renderResumePlan();
+    if (generation === materialGeneration) {
+      state.resumePlanLoading = false;
+      renderResumePlan();
+    }
   }
   if (approve && state.resumePlanEditor?.plan?.status === "approved") {
     elements.resumePlanWorkspace.open = false;
     state.resumeMaterialEditor = null;
     await loadResumeMaterial({ force: true });
+    if (generation !== materialGeneration) return;
     setResumeMaterialStep("edit");
   }
 }
@@ -479,24 +486,33 @@ async function activateMaterialTab(tab) {
   }
 }
 
+export function beginMaterialSession(jobId, tab = "cover-letter") {
+  materialGeneration++;
+  state.materialEditorJobId = jobId;
+  state.materialEditor = null;
+  state.materialEditorLoading = false;
+  state.materialEditorSaving = false;
+  state.materialEditorDirty = false;
+  state.resumeMaterialEditor = null;
+  state.resumeMaterialLoading = false;
+  state.resumeMaterialDirty = false;
+  state.resumePlanJobId = jobId;
+  state.resumePlanEditor = null;
+  state.resumePlanLoading = false;
+  state.resumePlanAttentionBlockId = null;
+  state.resumePlanDirty = false;
+  state.resumeMaterialStep = "select";
+  state.materialEvidenceSearch = "";
+  setMaterialTab(tab);
+}
+
 async function openApplicationMaterials(tab = "cover-letter") {
   const job = state.jobs.find((item) => item.id === state.selectedJobId);
   if (!job?.valid || !canManageApplicationMaterials(job.application)) return;
   state.materialEditorReturnView = state.activeView === "applications"
     ? "applications"
     : "job-library";
-  state.materialEditorJobId = job.id;
-  state.materialEditor = null;
-  state.materialEditorSaving = false;
-  state.materialEditorDirty = false;
-  state.resumeMaterialEditor = null;
-  state.resumeMaterialDirty = false;
-  state.resumePlanJobId = job.id;
-  state.resumePlanEditor = null;
-  state.resumePlanDirty = false;
-  state.resumeMaterialStep = "select";
-  state.materialEvidenceSearch = "";
-  setMaterialTab(tab);
+  beginMaterialSession(job.id, tab);
   if (state.applicationDrawerOpen) closeApplicationDrawer();
   switchView("application-materials");
   if (state.materialEditorTab === "resume") {
@@ -507,6 +523,7 @@ async function openApplicationMaterials(tab = "cover-letter") {
 }
 
 export async function loadCoverLetterMaterial({ force = false } = {}) {
+  const generation = materialGeneration;
   const jobId = state.materialEditorJobId;
   if (!jobId || state.materialEditorLoading) return;
   if (!force && state.materialEditor?.draft?.job_id === jobId) return;
@@ -517,19 +534,19 @@ export async function loadCoverLetterMaterial({ force = false } = {}) {
   renderApplicationMaterials();
   try {
     const editor = await api.getCoverLetter(jobId);
-    if (state.materialEditorJobId !== jobId) return;
+    if (generation !== materialGeneration) return;
     state.materialEditor = editor;
     state.coverLetterSummaries[jobId] = coverLetterSummary(editor);
     elements.materialEditorMessage.textContent = editor.persisted
       ? "Saved draft loaded."
       : "New cover letter started from the standard template and current source facts.";
   } catch (error) {
-    if (state.materialEditorJobId !== jobId) return;
+    if (generation !== materialGeneration) return;
     state.materialEditor = null;
     elements.materialEditorMessage.className = "form-message error";
     elements.materialEditorMessage.textContent = formatRequestError(error);
   } finally {
-    if (state.materialEditorJobId === jobId) {
+    if (generation === materialGeneration) {
       state.materialEditorLoading = false;
       renderApplicationMaterials();
     }
@@ -537,6 +554,7 @@ export async function loadCoverLetterMaterial({ force = false } = {}) {
 }
 
 export async function loadResumeMaterial({ force = false } = {}) {
+  const generation = materialGeneration;
   const jobId = state.materialEditorJobId;
   if (!jobId || state.resumeMaterialLoading) return;
   if (!force && state.resumeMaterialEditor?.draft?.job_id === jobId) return;
@@ -547,18 +565,18 @@ export async function loadResumeMaterial({ force = false } = {}) {
   renderApplicationMaterials();
   try {
     const editor = await api.getResumeMaterial(jobId);
-    if (state.materialEditorJobId !== jobId) return;
+    if (generation !== materialGeneration) return;
     state.resumeMaterialEditor = editor;
     elements.materialEditorMessage.textContent = editor.persisted
       ? "Saved application resume loaded."
       : "New application resume built from the current content selection.";
   } catch (error) {
-    if (state.materialEditorJobId !== jobId) return;
+    if (generation !== materialGeneration) return;
     state.resumeMaterialEditor = null;
     elements.materialEditorMessage.className = "form-message error";
     elements.materialEditorMessage.textContent = formatRequestError(error);
   } finally {
-    if (state.materialEditorJobId === jobId) {
+    if (generation === materialGeneration) {
       state.resumeMaterialLoading = false;
       renderApplicationMaterials();
     }
@@ -940,6 +958,7 @@ function refreshCoverLetterSources() {
 }
 
 async function persistCoverLetterForExport() {
+  const generation = materialGeneration;
   const editor = state.materialEditor;
   const jobId = state.materialEditorJobId;
   if (!editor || !jobId || state.materialEditorLoading || state.materialEditorSaving) return false;
@@ -963,6 +982,7 @@ async function persistCoverLetterForExport() {
       expectedRevision: editor.revision,
       draft: editor.draft,
     });
+    if (generation !== materialGeneration) return false;
     state.materialEditor = saved;
     state.materialEditorDirty = false;
     state.coverLetterSummaries[jobId] = coverLetterSummary(saved);
@@ -974,46 +994,59 @@ async function persistCoverLetterForExport() {
     elements.materialEditorMessage.textContent = "Draft saved. Checking export readiness...";
     return true;
   } catch (error) {
+    if (generation !== materialGeneration) return false;
     elements.materialEditorMessage.className = "form-message error";
     elements.materialEditorMessage.textContent = formatRequestError(error);
     return false;
   } finally {
-    state.materialEditorSaving = false;
-    state.materialEditorLoading = false;
-    renderApplicationMaterials();
+    if (generation === materialGeneration) {
+      state.materialEditorSaving = false;
+      state.materialEditorLoading = false;
+      renderApplicationMaterials();
+    }
   }
 }
 
-async function downloadCoverLetter(format) {
+async function downloadMaterial(kind, format) {
+  const generation = materialGeneration;
   const jobId = state.materialEditorJobId;
-  if (!jobId || state.materialEditorLoading) return;
-  const ready = await persistCoverLetterForExport();
-  if (!ready) {
-    renderApplicationMaterials();
-    return;
-  }
-  if (!await materialReviews.cover_letter.ensureReady() || state.materialEditorJobId !== jobId || state.materialEditorDirty) return;
-  state.materialEditorLoading = true;
-  elements.materialEditorMessage.className = "form-message";
-  elements.materialEditorMessage.textContent = `Rendering and validating ${format.toUpperCase()}...`;
+  const resume = kind === "resume";
+  const loading = resume ? "resumeMaterialLoading" : "materialEditorLoading";
+  if (!jobId || state[loading]) return;
+  if (!resume && !await persistCoverLetterForExport()) return;
+  if (generation !== materialGeneration || !await materialReviews[kind].ensureReady()) return;
+  if (generation !== materialGeneration || state[loading] || (resume ? state.resumeMaterialDirty : state.materialEditorDirty)) return;
+  state[loading] = true;
+  const message = elements.materialEditorMessage;
+  message.className = "form-message";
+  message.textContent = `Rendering and validating ${format.toUpperCase()}...`;
   renderApplicationMaterials();
   try {
-    const { blob, filename } = await api.downloadCoverLetter(jobId, format);
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-    elements.materialEditorMessage.textContent = `${filename} passed structural checks and was downloaded.`;
+    const { blob, filename } = resume
+      ? await api.downloadResumeMaterial(jobId, format)
+      : await api.downloadCoverLetter(jobId, format);
+    if (generation !== materialGeneration) return;
+    message.textContent = "Choose where to save the export file.";
+    const result = await saveBlob(blob, filename);
+    if (generation !== materialGeneration) return;
+    message.textContent = exportSaveMessage(result.status);
+    if (result.status === "saved") {
+      const name = document.createElement("span");
+      name.translate = false;
+      name.textContent = result.filename;
+      message.append(" ", name);
+    } else if (result.status === "failed" || result.status === "unconfirmed") {
+      message.className = "form-message error";
+    }
   } catch (error) {
-    elements.materialEditorMessage.className = "form-message error";
-    elements.materialEditorMessage.textContent = formatRequestError(error);
+    if (generation !== materialGeneration) return;
+    message.className = "form-message error";
+    message.textContent = formatRequestError(error);
   } finally {
-    state.materialEditorLoading = false;
-    renderApplicationMaterials();
+    if (generation === materialGeneration) {
+      state[loading] = false;
+      renderApplicationMaterials();
+    }
   }
 }
 
@@ -1040,8 +1073,10 @@ async function buildAgentMaterialCommand(jobId, kind) {
 async function copyAgentMaterialCommand(kind, copiedMessage, toastMessage) {
   const jobId = state.materialEditorJobId;
   const button = kind === "resume" ? elements.copyResumeAiCommand : elements.copyCoverLetterAiCommand;
-  if (!jobId || button.disabled || api.capabilities.material_integrity === 1) return;
+  if (!jobId || button.disabled) return;
+  const generation = materialGeneration;
   const { command, complete } = await buildAgentMaterialCommand(jobId, kind);
+  if (generation !== materialGeneration) return;
   const hint = complete
     ? copiedMessage
     : `${copiedMessage} Set $agent and $connection from Settings > Local agent connection in the desktop app.`;
@@ -1112,6 +1147,7 @@ function handleResumeMaterialInput(event) {
 }
 
 async function saveResumeMaterial(approve) {
+  const generation = materialGeneration;
   const editor = state.resumeMaterialEditor;
   const jobId = state.materialEditorJobId;
   if (!editor || !jobId || state.resumeMaterialLoading) return;
@@ -1128,6 +1164,7 @@ async function saveResumeMaterial(approve) {
       expectedRevision: editor.revision,
       draft: editor.draft,
     });
+    if (generation !== materialGeneration) return;
     state.resumeMaterialEditor = saved;
     state.resumeMaterialDirty = false;
     elements.materialEditorMessage.textContent = approve
@@ -1135,11 +1172,14 @@ async function saveResumeMaterial(approve) {
       : "Application resume draft saved and validated.";
     toast.show({ message: approve ? "Application resume approved." : "Resume draft saved." });
   } catch (error) {
+    if (generation !== materialGeneration) return;
     elements.materialEditorMessage.className = "form-message error";
     elements.materialEditorMessage.textContent = formatRequestError(error);
   } finally {
-    state.resumeMaterialLoading = false;
-    renderApplicationMaterials();
+    if (generation === materialGeneration) {
+      state.resumeMaterialLoading = false;
+      renderApplicationMaterials();
+    }
   }
 }
 
@@ -1152,34 +1192,6 @@ function rebuildResumeMaterialFromPlan() {
   renderApplicationMaterials();
   elements.materialEditorMessage.className = "form-message";
   elements.materialEditorMessage.textContent = "Rebuilt from current sources. Review the summary and bullets, then save.";
-}
-
-async function downloadResumeMaterial(format) {
-  const jobId = state.materialEditorJobId;
-  if (!jobId || state.resumeMaterialLoading) return;
-  if (!await materialReviews.resume.ensureReady() || state.materialEditorJobId !== jobId || state.resumeMaterialDirty) return;
-  state.resumeMaterialLoading = true;
-  elements.materialEditorMessage.className = "form-message";
-  elements.materialEditorMessage.textContent = `Rendering and validating resume ${format.toUpperCase()}...`;
-  renderApplicationMaterials();
-  try {
-    const { blob, filename } = await api.downloadResumeMaterial(jobId, format);
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-    elements.materialEditorMessage.textContent = `${filename} passed structural checks and was downloaded.`;
-  } catch (error) {
-    elements.materialEditorMessage.className = "form-message error";
-    elements.materialEditorMessage.textContent = formatRequestError(error);
-  } finally {
-    state.resumeMaterialLoading = false;
-    renderApplicationMaterials();
-  }
 }
 
 function copyResumeAiCommand() {
@@ -1258,7 +1270,7 @@ export function initApplicationMaterials(deps = {}) {
   elements.rebuildResumeMaterialButton.addEventListener("click", rebuildResumeMaterialFromPlan);
   elements.resumeMaterialForm.addEventListener("input", handleResumeMaterialInput);
   elements.resumeMaterialExportButtons.forEach((button) => {
-    button.addEventListener("click", () => downloadResumeMaterial(button.dataset.resumeMaterialExport));
+    button.addEventListener("click", () => downloadMaterial("resume", button.dataset.resumeMaterialExport));
   });
   elements.copyCoverLetterAiCommand.addEventListener("click", copyCoverLetterAiCommand);
   elements.refreshCoverLetterSources.addEventListener("click", refreshCoverLetterSources);
@@ -1277,6 +1289,6 @@ export function initApplicationMaterials(deps = {}) {
     if (button) removeCoverLetterEvidence(Number(button.dataset.removeCoverLetterEvidence));
   });
   elements.coverLetterExportButtons.forEach((button) => {
-    button.addEventListener("click", () => downloadCoverLetter(button.dataset.coverLetterExport));
+    button.addEventListener("click", () => downloadMaterial("cover_letter", button.dataset.coverLetterExport));
   });
 }
