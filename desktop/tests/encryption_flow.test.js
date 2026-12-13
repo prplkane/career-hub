@@ -5,7 +5,7 @@ const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const test = require("node:test");
 
-const { DesktopEncryptionFlow } = require("../src/encryption_flow");
+const { DesktopEncryptionFlow, restoreAdoptedBackup } = require("../src/encryption_flow");
 const { SidecarError, SidecarSupervisor } = require("../src/sidecar");
 
 const KEY_ID = `vk_${"c".repeat(32)}`;
@@ -426,6 +426,85 @@ test("review reads the real remainder records through the supervisor", async () 
     flow.finishReview();
     await flow.settled;
     assert.equal(flow.getState().phase, "complete");
+    assert.equal(supervisor.state, "ready");
+  } finally {
+    for (const child of children) child.finish(4);
+    await supervisor.stop();
+  }
+});
+
+// A committed restore, as the native side reports it.
+function restoreRecord() {
+  const stage = () => ({ namespace: "created", copied_files: 1, last_file_publication: "published", temporary_cleanup_confirmed: true });
+  const validation = () => ({ ...stage(), snapshot_relative_path: `.career_hub_staging/backups/${"b".repeat(32)}`, validated: true,
+    cleanup: { status: "complete", files: 0, removed_files: 0, removed_directories: 1, last_removal: "removed", snapshot_removal: "removed" } });
+  return { event: "backup_restore_result", protocol_version: 1, success: true, error_code: "",
+    restore_id: "a".repeat(32), staging_relative_path: `.career_hub_staging/restores/${"a".repeat(32)}`,
+    recovery_relative_path: `backups/restore-recovery/restore_${"a".repeat(32)}`, initial_validation: validation(), extraction: stage(),
+    staged_validated: true, archive_validation: validation(), journal: { namespace: "created", evidence_files: 4, last_evidence_publication: "published",
+      evidence_temporary_cleanup_confirmed: true, publication: "published", temporary_cleanup_confirmed: true },
+    roots: { completed_moves: 2, last_move: "moved", recovery_directory_may_have_changed: false, complete: true }, final_validation: validation(),
+    marker_publication: "not_published", semantic_validated: true, receipt_publication: "published", receipt_temporary_cleanup_confirmed: true,
+    journal_removal: "removed", complete: true };
+}
+
+test("a restore from another PC sends the real adopt and import records through the supervisor", async () => {
+  const records = [], launches = [], children = [], restored = [];
+  const typed = "m4x9 k2pq m4x9 k2pq m4x9 k2pq m4x9 k2pq m4x9";
+  let adopts = 0;
+  const supervisor = sessionSupervisor(records, launches, children);
+  const answer = (record, proc) => {
+    if (record.command === "data_home_encryption_adopt") {
+      adopts += 1;
+      // The first key does not open the backup; the second does.
+      proc.stdout.write(`${JSON.stringify(adopts === 1
+        ? { event: "error", protocol_version: 1, error_code: "ENCRYPTION_RECOVERY_KEY_INCORRECT" }
+        : { event: "data_home_encryption_adopted", protocol_version: 1, remainder_count: 2 })}\n`);
+      proc.finish(adopts === 1 ? 4 : 0);
+    } else if (record.command === "data_home_encryption_import_keys") {
+      proc.stdout.write(`${JSON.stringify({ event: "data_home_encryption_keys_imported", protocol_version: 1, imported_count: 1 })}\n`);
+      proc.finish(0);
+    } else if (record.command === "backup_restore") {
+      restored.push(record.archive_relative_path);
+      proc.stdout.write(`${JSON.stringify(restoreRecord())}\n`);
+      proc.finish(0);
+    }
+  };
+  const spawn = supervisor._spawn;
+  supervisor._spawn = (...args) => {
+    const child = spawn(...args);
+    child.stdin.on("data", (chunk) => {
+      for (const line of chunk.toString("utf8").trim().split("\n")) if (line) queueMicrotask(() => answer(JSON.parse(line), child));
+    });
+    return child;
+  };
+  const states = [];
+  const flow = new DesktopEncryptionFlow({ showScreen: async () => {}, begin: () => supervisor.beginEncryption(),
+    run: (name, fields) => supervisor.runEncryptionCommand(name, fields), end: () => supervisor.endEncryption(),
+    restore: (archive) => restoreAdoptedBackup(supervisor, archive), onState: (state) => states.push(state) });
+  try {
+    await supervisor.start(goConfiguration());
+    flow.startAdopt({ confirmWritersStopped: true }, "backups/moving.zip");
+    await flow.settled;
+    flow.submitKey({ recoveryKey: "0000 0000", confirmReplace: true });
+    await flow.settled;
+    assert.equal(flow.getState().phase, "entering");
+    assert.equal(flow.getState().errorCode, "ENCRYPTION_RECOVERY_KEY_INCORRECT");
+    assert.equal(supervisor.ownsChild, false, "the backend stays stopped while the owner types again");
+    flow.submitKey({ recoveryKey: typed, confirmReplace: true });
+    await flow.settled;
+    assert.equal(flow.getState().phase, "complete", flow.getState().errorCode);
+    assert.equal(flow.getState().remainderCount, 2);
+    // The real restore ran on the backend that started on the adopted Home.
+    assert.deepEqual(restored, ["backups/moving.zip"]);
+    assert.equal(flow.getState().backendRestarted, true);
+    const adoptRecords = records.filter((record) => record.command === "data_home_encryption_adopt");
+    assert.deepEqual(adoptRecords.at(-1), { command: "data_home_encryption_adopt", protocol_version: 1, data_root: "/tmp/career-hub-data",
+      resource_root: "/tmp/career-hub-sidecar", channel: "dev", confirm_writers_stopped: true,
+      archive_relative_path: "backups/moving.zip", recovery_key: typed });
+    assert.deepEqual(Object.keys(records.find((record) => record.command === "data_home_encryption_import_keys")).sort(),
+      ["archive_relative_path", "channel", "command", "confirm_writers_stopped", "data_root", "protocol_version", "resource_root"]);
+    assert.doesNotMatch(JSON.stringify(states), /m4x9/i);
     assert.equal(supervisor.state, "ready");
   } finally {
     for (const child of children) child.finish(4);

@@ -228,6 +228,39 @@ progress:indeterminate {
   user-select: all;
 }
 
+/* Recovery key entry for a restore from another PC: typed in the key's own
+   monospace, wide enough for all nine groups. */
+.adopt-key-label {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-top: var(--space-4);
+}
+
+.adopt-key-input {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-sizing: border-box;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  letter-spacing: 0.06em;
+  margin-top: var(--space-2);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-transform: uppercase;
+  width: 32em;
+}
+
+.adopt-key-input:disabled {
+  color: var(--muted);
+}
+
+.adopt-key-error {
+  color: var(--error);
+}
+
 #backup-path,
 #restore-path {
   color: var(--muted);
@@ -239,6 +272,7 @@ progress:indeterminate {
 
 /* Checkbox rows: box beside text that wraps on its own column. */
 #encryption-key-confirmation,
+#adopt-replace-confirmation,
 #restore-recovery-confirmation,
 #drop-log-confirmation,
 .remainders-check {

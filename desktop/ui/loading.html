@@ -51,6 +51,22 @@
             <button id="encryption-cancel" type="button" class="secondary">Cancel</button>
           </div>
         </div>
+        <div id="adopt-key-panel" hidden>
+          <div id="adopt-key-entry">
+            <p class="message">Type the recovery key you saved when you encrypted the workspace on your other PC. Career Hub uses it once to open the backup and never stores it.</p>
+            <label class="adopt-key-label" for="adopt-key-input">Recovery key</label>
+            <input id="adopt-key-input" class="adopt-key-input" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="adopt-key-error">
+            <p id="adopt-key-error" class="message adopt-key-error" role="alert" hidden></p>
+          </div>
+          <label id="adopt-replace-confirmation">
+            <input id="adopt-replace" type="checkbox">
+            <span>I understand the backup replaces this workspace’s data. A plain copy of the current data stays in the backups folder.</span>
+          </label>
+          <div class="encryption-actions">
+            <button id="adopt-submit" type="button" disabled>Restore backup</button>
+            <button id="adopt-cancel" type="button" class="secondary">Cancel</button>
+          </div>
+        </div>
         <div id="remainders-panel" hidden>
           <p id="remainders-backup-note" class="message" hidden>Make an encrypted backup before deleting anything: choose Done, then “Create local backup” in Settings, then open this review again.</p>
           <label id="remainders-select-all-label" class="remainders-check">

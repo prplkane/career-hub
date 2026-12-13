@@ -1,5 +1,7 @@
 "use strict";
 
+const { archivePath } = require("./backup_protocol");
+
 // Data Home encryption maintenance: one command per child process. The native
 // side owns every decision; these checks only make sure the app acts on a
 // well-formed answer and never on anything else.
@@ -10,6 +12,8 @@ const ENCRYPTION_COMMANDS = Object.freeze({
   recover: Object.freeze({ command: "data_home_encryption_recover", event: "data_home_encryption_recovered" }),
   remainders: Object.freeze({ command: "data_home_encryption_remainders", event: "data_home_encryption_remainders_listed" }),
   remove: Object.freeze({ command: "data_home_encryption_remainders_remove", event: "data_home_encryption_remainders_removed" }),
+  adopt: Object.freeze({ command: "data_home_encryption_adopt", event: "data_home_encryption_adopted" }),
+  importKeys: Object.freeze({ command: "data_home_encryption_import_keys", event: "data_home_encryption_keys_imported" }),
 });
 
 const ENCRYPTION_RESULT_FIELDS = Object.freeze({
@@ -21,6 +25,8 @@ const ENCRYPTION_RESULT_FIELDS = Object.freeze({
     "remainder_bytes", "remainder_count", "remainders",
   ]),
   data_home_encryption_remainders_removed: Object.freeze(["error_code", "event", "outcomes", "protocol_version", "remainder_count"]),
+  data_home_encryption_adopted: Object.freeze(["event", "protocol_version", "remainder_count"]),
+  data_home_encryption_keys_imported: Object.freeze(["event", "imported_count", "protocol_version"]),
 });
 
 const REMAINDER_FIELDS = Object.freeze(["bytes", "files", "fingerprint", "kind", "older_log_lines", "path"]);
@@ -32,6 +38,15 @@ const KEY_ID_PATTERN = /^vk_[0-9a-f]{32}$/;
 const RECOVERY_KEY_PATTERN = /^[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){8}$/;
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/;
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,127}$/;
+// A recovery key as the owner typed it: the native side reads any case, with
+// or without hyphens and spaces, and reports a malformed one itself.
+const MAX_TYPED_RECOVERY_KEY = 128;
+const TYPED_RECOVERY_KEY_PATTERN = /^[0-9A-Za-z \-]+$/;
+
+function typedRecoveryKey(value) {
+  return typeof value === "string" && value.length <= MAX_TYPED_RECOVERY_KEY && TYPED_RECOVERY_KEY_PATTERN.test(value) &&
+    /[0-9A-Za-z]/.test(value);
+}
 
 function isEncryptionEvent(event) {
   return Object.hasOwn(ENCRYPTION_RESULT_FIELDS, event);
@@ -80,6 +95,7 @@ function encryptionResult(payload) {
       return Object.freeze({ keyId: payload.key_id, recoveryKey: payload.recovery_key });
     case "data_home_encryption_migrated":
     case "data_home_encryption_recovered":
+    case "data_home_encryption_adopted":
       return count(payload.remainder_count) ? Object.freeze({ remainderCount: payload.remainder_count }) : null;
     case "data_home_encryption_remainders_listed": {
       const { offset, next_offset: next, remainder_count: total } = payload;
@@ -108,6 +124,8 @@ function encryptionResult(payload) {
       return Object.freeze({ outcomes: Object.freeze(outcomes), remainderCount: payload.remainder_count,
         errorCode: payload.error_code });
     }
+    case "data_home_encryption_keys_imported":
+      return count(payload.imported_count) ? Object.freeze({ importedCount: payload.imported_count }) : null;
     default:
       return null;
   }
@@ -136,6 +154,14 @@ function encryptionRequestFields(command, fields = {}) {
         list.every((value) => typeof value === "string" && FINGERPRINT_PATTERN.test(value)) &&
         new Set(list).size === list.length ? { remove: [...list] } : null;
     }
+    case ENCRYPTION_COMMANDS.adopt.command:
+      // The recovery key goes only into this request record, on the child's
+      // stdin. It is never stored, logged or placed in an error.
+      return keys.length === 2 && archivePath(fields.archive_relative_path) && typedRecoveryKey(fields.recovery_key)
+        ? { archive_relative_path: fields.archive_relative_path, recovery_key: fields.recovery_key } : null;
+    case ENCRYPTION_COMMANDS.importKeys.command:
+      return keys.length === 1 && archivePath(fields.archive_relative_path)
+        ? { archive_relative_path: fields.archive_relative_path } : null;
     default:
       return null;
   }
@@ -145,6 +171,7 @@ module.exports = {
   ENCRYPTION_COMMANDS,
   ENCRYPTION_RESULT_FIELDS,
   MAX_REMAINDER_REMOVALS,
+  MAX_TYPED_RECOVERY_KEY,
   encryptionRequestFields,
   encryptionResult,
   isEncryptionEvent,

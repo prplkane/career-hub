@@ -50,7 +50,7 @@ const {
 const { createLifecycleController } = require("./lifecycle");
 const { DataHomeRecoveryFlow } = require("./recovery_flow");
 const { DesktopBackupFlow } = require("./backup_flow");
-const { DesktopEncryptionFlow } = require("./encryption_flow");
+const { DesktopEncryptionFlow, restoreAdoptedBackup } = require("./encryption_flow");
 const { DesktopRestoreFlow, managedArchiveSelection } = require("./restore_flow");
 const {
   denySessionPermissions,
@@ -422,16 +422,7 @@ function runPrimaryInstance() {
   const restoreFlow = new DesktopRestoreFlow({
     runtimeIdentity: () => !lifecycle.isQuitting && restoreAvailable && supervisor.state === "ready" && supervisor.ownsChild
       ? restoreRuntimeIdentity : null,
-    chooseArchive: async () => {
-      const dataRoot = restoreDataRoot;
-      const selected = await dialog.showOpenDialog(mainWindow, { title: "Choose a local Career Hub backup",
-        defaultPath: path.join(dataRoot, "backups"), properties: ["openFile"],
-        filters: [{ name: "Career Hub backup", extensions: ["zip"] }] });
-      if (selected.canceled) return null;
-      const archive = selected.filePaths?.length === 1 && managedArchiveSelection(dataRoot, selected.filePaths[0]);
-      if (!archive) throw new SidecarError("DESKTOP_RESTORE_ARCHIVE_OUTSIDE_HOME");
-      return archive;
-    },
+    chooseArchive: () => chooseManagedArchive("Choose a local Career Hub backup"),
     prepare: async () => {
       restoreScreen = true;
       if (lifecycle.isQuitting || !await showLoadingState(mainWindow, "restore")) throw new Error("DESKTOP_RESTORE_VIEW_UNAVAILABLE");
@@ -474,6 +465,18 @@ function runPrimaryInstance() {
     return Object.freeze({ accepted: true });
   });
 
+  // A native dialog may leave the backups folder; only a ZIP under it is used.
+  async function chooseManagedArchive(title) {
+    const dataRoot = restoreDataRoot;
+    const selected = await dialog.showOpenDialog(mainWindow, { title,
+      defaultPath: path.join(dataRoot, "backups"), properties: ["openFile"],
+      filters: [{ name: "Career Hub backup", extensions: ["zip"] }] });
+    if (selected.canceled) return null;
+    const archive = selected.filePaths?.length === 1 && managedArchiveSelection(dataRoot, selected.filePaths[0]);
+    if (!archive) throw new SidecarError("DESKTOP_RESTORE_ARCHIVE_OUTSIDE_HOME");
+    return archive;
+  }
+
   function encryptionState() {
     const { mode, phase, revision, step, migrated, remainderCount, encryptedBackupCount, removal, backendRestarted, errorCode,
       restartErrorCode } = encryptionFlow.getState();
@@ -503,6 +506,12 @@ function runPrimaryInstance() {
       return supervisor.runEncryptionCommand(name, fields);
     },
     end: () => supervisor.endEncryption(),
+    // The last step of a restore from another PC: the ordinary restore, on
+    // the backend that started on the adopted Home.
+    restore: (archive) => {
+      if (lifecycle.isQuitting) throw new SidecarError("DESKTOP_RESTORE_CANCELLED");
+      return restoreAdoptedBackup(supervisor, archive);
+    },
     onState: (state) => {
       if (encryptionScreen && !encryptionFlow.busy) {
         ownedOrigin = supervisor.state === "ready" ? supervisor.origin : null;
@@ -525,6 +534,37 @@ function runPrimaryInstance() {
   ipcMain.handle("career-hub:encryption:review", (event, request) => {
     if (!isOwnedAppPageSender(event) || !encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
     return encryptionFlow.startReview(request);
+  });
+  // Restoring an encrypted backup from another PC: the owner picks a backup
+  // under backups/, then types the recovery key on the loading page.
+  ipcMain.handle("career-hub:encryption:adopt", async (event, request) => {
+    if (!isOwnedAppPageSender(event) || !encryptionState().canStart || !restoreAvailable) {
+      throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    }
+    const continuing = request?.continueRestore === true;
+    let archive;
+    try {
+      archive = await chooseManagedArchive(continuing ? "Choose the same encrypted backup to continue" : "Choose the encrypted backup to restore");
+    } catch (error) {
+      // On a new PC the backup is often still where it was copied to.
+      if (error instanceof SidecarError && error.code === "DESKTOP_RESTORE_ARCHIVE_OUTSIDE_HOME") {
+        return Object.freeze({ accepted: false, reason: "archive_outside_backups" });
+      }
+      throw error;
+    }
+    if (archive === null) return Object.freeze({ accepted: false, reason: "no_archive_chosen" });
+    if (!encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.startAdopt(request, archive);
+  });
+  // The typed recovery key comes only from the desktop's own loading page and
+  // goes only into the adopt request.
+  ipcMain.handle("career-hub:encryption:submit-key", (event, request) => {
+    if (!isLoadingPageSender(event) || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.submitKey(request);
+  });
+  ipcMain.handle("career-hub:encryption:cancel-adopt", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.cancelAdopt();
   });
   // Remainder paths go only to the desktop's own loading page.
   ipcMain.handle("career-hub:encryption:take-remainders", (event, ...args) => {

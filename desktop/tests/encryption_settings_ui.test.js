@@ -13,12 +13,15 @@ function hostState(overrides = {}) {
     errorCode: "", restartErrorCode: "", available: true, canStart: true, canReturn: false, ...overrides };
 }
 
-async function harness(t, { encryption, state = hostState(), runtimeFails = false } = {}) {
+async function harness(t, { encryption, state = hostState(), runtimeFails = false, adoptResult = { accepted: true } } = {}) {
   const root = element(), summary = element(), controls = element(), confirm = element(), start = element(),
-    review = element(), status = element(), errorCode = element();
+    review = element(), status = element(), errorCode = element(), adopt = element(), adoptNote = element(),
+    adoptText = element(), adoptTitle = element();
   root.querySelector = selector => ({ "#desktop-encryption-summary": summary, "#desktop-encryption-controls": controls,
     "#desktop-encryption-confirm": confirm, "#desktop-encryption-start": start, "#desktop-encryption-review": review, "#desktop-encryption-status": status,
-    "#desktop-encryption-error": errorCode })[selector];
+    "#desktop-encryption-error": errorCode, "#desktop-encryption-adopt": adopt,
+    "#desktop-encryption-adopt-note": adoptNote, "#desktop-encryption-adopt-text": adoptText,
+    "#desktop-encryption-adopt-title": adoptTitle })[selector];
   const requests = [];
   let listener = null;
   const previous = [global.window, global.document];
@@ -27,6 +30,7 @@ async function harness(t, { encryption, state = hostState(), runtimeFails = fals
     onState(fn) { listener = fn; return () => {}; },
     async start(request) { requests.push(["start", request]); return { accepted: true }; },
     async review(request) { requests.push(["review", request]); return { accepted: true }; },
+    async adopt(request) { requests.push(["adopt", request]); return adoptResult; },
   } } };
   global.document = { querySelector: selector => selector === "#desktop-encryption-settings" ? root : null };
   t.after(() => { global.window = previous[0]; global.document = previous[1]; });
@@ -36,7 +40,7 @@ async function harness(t, { encryption, state = hostState(), runtimeFails = fals
     return { data_home_encryption: encryption };
   } });
   await tick();
-  return { root, summary, controls, confirm, start, review, status, errorCode, requests, publish: (next) => listener(next) };
+  return { root, summary, controls, confirm, start, review, status, errorCode, adopt, adoptNote, adoptText, adoptTitle, requests, publish: (next) => listener(next) };
 }
 
 test("a plain workspace offers encryption once writers are confirmed stopped", async t => {
@@ -91,4 +95,36 @@ test("a cancelled attempt reads as nothing changed; a failed one shows its code"
   // An older revision never replaces a newer one.
   h.publish(hostState({ revision: 1, phase: "idle" }));
   assert.equal(h.errorCode.textContent, "ENCRYPTION_FILE_UNSEALED");
+});
+
+test("a plain workspace offers a restore from another PC; an encrypted one continues one", async t => {
+  const h = await harness(t, { encryption: "plain", adoptResult: { accepted: false } });
+  assert.equal(h.adopt.hidden, false);
+  assert.equal(h.adoptNote.hidden, false);
+  assert.equal(h.adopt.disabled, true, "needs the writers-stopped confirmation");
+  h.confirm.checked = true;
+  h.confirm.listeners.change();
+  assert.equal(h.adopt.disabled, false);
+  await h.adopt.listeners.click();
+  assert.deepEqual(h.requests, [["adopt", { confirmWritersStopped: true }]]);
+  assert.match(h.status.textContent, /No backup was chosen; nothing changed/);
+  h.publish(hostState({ revision: 2, mode: "adopt", phase: "error", errorCode: "ENCRYPTION_ADOPT_HOME_NOT_FRESH" }));
+  assert.match(h.status.textContent, /last restore from another PC did not finish/);
+  assert.equal(h.errorCode.textContent, "ENCRYPTION_ADOPT_HOME_NOT_FRESH");
+
+  const outside = await harness(t, { encryption: "plain", adoptResult: { accepted: false, reason: "archive_outside_backups" } });
+  outside.confirm.checked = true;
+  outside.confirm.listeners.change();
+  await outside.adopt.listeners.click();
+  assert.match(outside.status.textContent, /Copy the backup ZIP into this workspace’s backups folder first/);
+
+  // An encrypted Home continues a restore that stopped part way.
+  const encrypted = await harness(t, { encryption: "encrypted" });
+  assert.equal(encrypted.adopt.hidden, false);
+  assert.match(encrypted.adopt.textContent, /Continue a restore from another PC/);
+  assert.match(encrypted.adoptText.textContent, /recovery key is not needed again/);
+  encrypted.confirm.checked = true;
+  encrypted.confirm.listeners.change();
+  await encrypted.adopt.listeners.click();
+  assert.deepEqual(encrypted.requests, [["adopt", { confirmWritersStopped: true, continueRestore: true }]]);
 });

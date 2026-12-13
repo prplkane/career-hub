@@ -398,7 +398,35 @@ if (state === "encryption") {
   const cancelButton = document.querySelector("#encryption-cancel");
   const returnButton = document.querySelector("#encryption-return");
   const bridge = window.careerHubDesktop?.encryption;
-  const phases = ["idle", "preparing", "key", "migrating", "listing", "review", "removing", "restarting", "complete", "error"];
+  const phases = ["idle", "preparing", "key", "migrating", "listing", "review", "removing", "restarting", "complete", "error",
+    "entering", "confirming", "adopting", "importing", "restoring"];
+  const adoptPanel = document.querySelector("#adopt-key-panel");
+  const adoptInput = document.querySelector("#adopt-key-input");
+  const adoptError = document.querySelector("#adopt-key-error");
+  const adoptSubmit = document.querySelector("#adopt-submit");
+  const adoptCancel = document.querySelector("#adopt-cancel");
+  const adoptEntry = document.querySelector("#adopt-key-entry");
+  const adoptReplace = document.querySelector("#adopt-replace");
+  // A continued restore needs only the replace confirmation, not the key.
+  let adoptNeedsKey = true;
+  function adoptReady() {
+    return adoptReplace.checked && (!adoptNeedsKey || /[0-9A-Za-z]/.test(adoptInput.value));
+  }
+  // Why the key was not accepted; the owner may type it again.
+  const adoptRetype = Object.freeze({
+    ENCRYPTION_RECOVERY_KEY_MALFORMED: "That is not a complete recovery key. It has nine groups of four letters and digits; check each group.",
+    ENCRYPTION_RECOVERY_KEY_INCORRECT: "This key does not open the backup. Check it against your saved copy, or choose the backup it belongs to.",
+  });
+  // Why a restore from another PC stopped before this workspace changed.
+  const adoptRefusals = Object.freeze({
+    ENCRYPTION_ADOPT_HOME_NOT_FRESH: "This workspace already has data or a key of its own. Restoring from another PC needs a new, empty workspace.",
+    ENCRYPTION_ADOPT_CHANNEL_MISMATCH: "This backup comes from the other edition of Career Hub (Dev or Stable). Restore it there.",
+    ENCRYPTION_ARCHIVE_PLAIN: "This backup is not encrypted. Use “Restore local backup” in Settings instead.",
+    ENCRYPTION_ARCHIVE_UNAVAILABLE: "The backup could not be opened. Check it is still in the backups folder.",
+    ENCRYPTION_ARCHIVE_INVALID: "The backup is damaged or incomplete. Copy it again from your other PC.",
+    ENCRYPTION_ARCHIVE_MISMATCH: "This backup does not belong to this workspace.",
+    ENCRYPTION_CREDENTIAL_CONFLICT: "This Windows account already holds a different key for this workspace, so nothing was replaced.",
+  });
   const remaindersPanel = document.querySelector("#remainders-panel");
   const remaindersList = document.querySelector("#remainders-list");
   const backupNote = document.querySelector("#remainders-backup-note");
@@ -522,6 +550,61 @@ if (state === "encryption") {
     remaindersPanel.hidden = false;
     updateDeleteButton();
   }
+  function hideAdopt() {
+    adoptInput.value = "";
+    adoptPanel.hidden = true;
+  }
+  function showAdopt(errorCode, needsKey) {
+    const wasHidden = adoptPanel.hidden;
+    adoptNeedsKey = needsKey;
+    adoptPanel.hidden = false;
+    adoptEntry.hidden = !needsKey;
+    adoptError.textContent = adoptRetype[errorCode] || "";
+    adoptError.hidden = !adoptError.textContent;
+    adoptInput.disabled = false;
+    adoptReplace.disabled = false;
+    adoptCancel.disabled = false;
+    adoptSubmit.textContent = needsKey ? "Restore backup" : "Continue restore";
+    adoptSubmit.disabled = !adoptReady();
+    message.textContent = needsKey ? "Enter your recovery key." : "Continue the restore with this backup.";
+    detail.textContent = "";
+    if (needsKey && (wasHidden || errorCode)) adoptInput.focus();
+  }
+  function renderAdopt(next) {
+    document.querySelector("#startup-title").textContent = "Restore from another PC";
+    document.querySelector("#startup-mode").textContent = "RESTORE";
+    document.querySelector("#encryption-heading").textContent = "Restore status";
+    if (next.phase === "entering" || next.phase === "confirming") {
+      // The form explains a refused key in words; the code adds nothing.
+      code.hidden = true;
+      showAdopt(next.errorCode, next.phase === "entering");
+      return;
+    }
+    hideAdopt();
+    const text = {
+      preparing: ["Stopping the local service…", ""],
+      adopting: ["Opening the backup with your key and setting up this workspace for it…",
+        "Career Hub saves a plain backup of this workspace, then encrypts it under the backup’s key. Keep the app open."],
+      importing: ["Storing the keys for your documents on this PC…", ""],
+      restarting: ["Starting the local service on the encrypted workspace…", ""],
+      restoring: ["Restoring your backup…", "Every file is checked before it replaces this workspace’s data. This can take several minutes."],
+    }[next.phase];
+    if (text) {
+      [message.textContent, detail.textContent] = text;
+    } else if (next.phase === "complete") {
+      message.textContent = "Your workspace is restored.";
+      detail.textContent = "It is encrypted, and this Windows account opens it without the recovery key. Keep your recovery key: you need it for any other PC.";
+    } else if (next.errorCode === "DESKTOP_ENCRYPTION_CANCELLED") {
+      message.textContent = "Restore cancelled.";
+      detail.textContent = "This workspace was not changed.";
+    } else if (adoptRefusals[next.errorCode]) {
+      message.textContent = "The backup was not restored.";
+      detail.textContent = adoptRefusals[next.errorCode];
+    } else {
+      message.textContent = next.migrated ? "The workspace is ready for this backup, but the restore did not finish." : "The backup was not restored.";
+      detail.textContent = "Return to Career Hub and start “Restore from another PC” again with the same backup. It continues from where it stopped.";
+    }
+  }
   function render(next) {
     if (!next || !phases.includes(next.phase) || !Number.isSafeInteger(next.revision) || !Number.isSafeInteger(next.step) ||
         (current && (next.revision < current.revision || (next.revision === current.revision && next.step <= current.step)))) return;
@@ -530,13 +613,20 @@ if (state === "encryption") {
       document.querySelector("#startup-title").textContent = "Plain copies left behind";
       document.querySelector("#encryption-heading").textContent = "Choose what to delete";
     }
-    const working = ["preparing", "migrating", "listing", "removing", "restarting"].includes(next.phase);
+    const working = ["preparing", "migrating", "listing", "removing", "restarting", "adopting", "importing", "restoring"].includes(next.phase);
     panel.setAttribute("aria-busy", String(working));
     progress.hidden = !working;
     returnButton.hidden = next.canReturn !== true;
     returnButton.disabled = false;
     code.textContent = [...new Set([next.errorCode, next.restartErrorCode].filter((value) => value && value !== "DESKTOP_ENCRYPTION_CANCELLED"))].join(" · ");
     code.hidden = !code.textContent;
+    if (next.mode === "adopt") {
+      hideKey();
+      hideRemainders();
+      renderAdopt(next);
+      return;
+    }
+    hideAdopt();
     if (next.phase === "key") {
       void showKey();
       return;
@@ -602,10 +692,43 @@ if (state === "encryption") {
     const unsubscribe = bridge.onState(render);
     window.addEventListener("beforeunload", () => {
       keyText.replaceChildren();
+      adoptInput.value = "";
       if (typeof unsubscribe === "function") unsubscribe();
     }, { once: true });
     void bridge.getState().then(render).catch(unavailable);
     saved.addEventListener("change", () => { confirmButton.disabled = !saved.checked; });
+    adoptInput.addEventListener("input", () => { adoptSubmit.disabled = !adoptReady(); });
+    adoptReplace.addEventListener("change", () => { adoptSubmit.disabled = !adoptReady(); });
+    async function submitAdoptKey() {
+      if (adoptSubmit.disabled || !adoptReady()) return;
+      const recoveryKey = adoptNeedsKey ? adoptInput.value.trim() : null;
+      adoptSubmit.disabled = true;
+      adoptCancel.disabled = true;
+      adoptInput.disabled = true;
+      adoptReplace.disabled = true;
+      // The key leaves the page only in this request.
+      adoptInput.value = "";
+      if (recoveryKey !== null && !/^[0-9A-Za-z \-]{1,128}$/.test(recoveryKey)) {
+        showAdopt("ENCRYPTION_RECOVERY_KEY_MALFORMED", true);
+        return;
+      }
+      const request = recoveryKey === null ? { confirmReplace: true } : { recoveryKey, confirmReplace: true };
+      try { await bridge.submitKey(request); } catch (_error) {
+        message.textContent = "The key could not be checked. Close and reopen Career Hub.";
+      }
+    }
+    adoptSubmit.addEventListener("click", () => { void submitAdoptKey(); });
+    adoptInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); void submitAdoptKey(); }
+    });
+    adoptCancel.addEventListener("click", async () => {
+      adoptSubmit.disabled = true;
+      adoptCancel.disabled = true;
+      hideAdopt();
+      try { await bridge.cancelAdopt(); } catch (_error) {
+        message.textContent = "Cancelling could not be confirmed. Close and reopen Career Hub.";
+      }
+    });
     deletionConfirm.addEventListener("change", updateDeleteButton);
     selectAll.addEventListener("change", () => {
       for (const box of remaindersList.querySelectorAll("input[type=checkbox]")) box.checked = selectAll.checked && !box.disabled;

@@ -2,9 +2,15 @@
 
 const { SidecarError } = require("./sidecar");
 const { MAX_REMAINDER_REMOVALS } = require("./encryption_protocol");
+const { publicRestore } = require("./restore_protocol");
 
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,127}$/;
-const BUSY_PHASES = new Set(["preparing", "key", "migrating", "listing", "review", "removing", "restarting"]);
+const BUSY_PHASES = new Set(["preparing", "key", "migrating", "listing", "review", "removing", "restarting",
+  "entering", "confirming", "adopting", "importing", "restoring"]);
+// A recovery key the owner may retype: the native side found it malformed or
+// it does not open the backup. The backend stays stopped meanwhile.
+const RETYPE_CODES = new Set(["ENCRYPTION_RECOVERY_KEY_MALFORMED", "ENCRYPTION_RECOVERY_KEY_INCORRECT"]);
+const MAX_TYPED_RECOVERY_KEY = 128;
 // Pages of one listing; each is its own child process and its own scan.
 const MAX_LISTING_PAGES = 1_000;
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/;
@@ -40,15 +46,37 @@ function exactRequest(request, field) {
 // read page by page, the owner deletes what they choose, and the backend
 // restarts when they are done. The listing, with its paths, goes only to the
 // loading page; the published state carries counts.
+//
+// Restoring an encrypted backup on another PC (mode "adopt") takes a backup
+// the owner placed in this Home's backups folder and their recovery key:
+//
+//   entering   the backend is stopped; the loading page asks for the key and
+//              the owner's confirmation that the backup replaces this
+//              Home's data
+//   adopting   the fresh Home becomes the backup's Home, encrypted under its
+//              vault key, which is stored for this Windows account
+//   importing  the backup's document keys are stored for this account
+//   restarting the backend starts on the encrypted Home
+//   restoring  the ordinary restore replaces the Home's data with the backup
+//
+// The typed key goes only into the adopt request and is dropped at once. A
+// run that stopped part way leaves the Home encrypted: the owner continues it
+// with the same backup (continueRestore), which asks only for the
+// confirmation (phase "confirming") and starts at importing. A Home the adopt
+// command finds already encrypted moves on to importing the same way.
 class DesktopEncryptionFlow {
-  constructor({ showScreen, begin, run, end, onState = () => {} }) {
-    if ([showScreen, begin, run, end, onState].some((fn) => typeof fn !== "function")) {
+  constructor({ showScreen, begin, run, end, restore = null, onState = () => {} }) {
+    if ([showScreen, begin, run, end, onState].some((fn) => typeof fn !== "function") ||
+        (restore !== null && typeof restore !== "function")) {
       throw new TypeError("Encryption flow callbacks are required");
     }
     this._showScreen = showScreen;
     this._begin = begin;
     this._run = run;
     this._end = end;
+    this._restore = restore;
+    this._archive = null;
+    this._continuing = false;
     this._onState = onState;
     this._key = null;
     this._keyShown = false;
@@ -233,6 +261,120 @@ class DesktopEncryptionFlow {
     }
   }
 
+  // startAdopt opens the key form for a backup the host chose under backups/;
+  // with continueRestore it continues a run that stopped part way.
+  startAdopt(request, archive) {
+    if (this.busy) throw new Error("DESKTOP_ENCRYPTION_BUSY");
+    const continuing = request && typeof request === "object" && !Array.isArray(request) &&
+      Object.keys(request).length === 2 && request.confirmWritersStopped === true && request.continueRestore === true;
+    if (!(continuing || exactRequest(request, "confirmWritersStopped")) || typeof archive !== "string" || !archive ||
+        this._restore === null) {
+      throw new Error("DESKTOP_ENCRYPTION_REQUEST_INVALID");
+    }
+    this._archive = archive;
+    this._continuing = continuing;
+    this._publish({ mode: "adopt", phase: "preparing", revision: this._state.revision + 1, migrated: false, remainderCount: null,
+      encryptedBackupCount: null, removal: null, backendRestarted: false, errorCode: "", restartErrorCode: "" });
+    this.settled = this._openAdopt();
+    return Object.freeze({ accepted: true });
+  }
+
+  async _openAdopt() {
+    let stopping = false;
+    try {
+      await this._showScreen();
+      stopping = true;
+      await this._begin();
+      this._publish({ ...this._state, phase: this._continuing ? "confirming" : "entering" });
+      return this._state;
+    } catch (error) {
+      return this._restart({ errorCode: failureCode(error, "DESKTOP_ENCRYPTION_FAILED") }, stopping);
+    }
+  }
+
+  // submitKey takes the recovery key the owner typed on the loading page and
+  // their confirmation that the backup replaces this Home's data. A continued
+  // run takes the confirmation alone.
+  submitKey(request) {
+    const phase = this._state.phase;
+    if (this._state.mode !== "adopt" || !["entering", "confirming"].includes(phase) || this._archive === null) {
+      throw new Error("DESKTOP_ENCRYPTION_KEY_NOT_ALLOWED");
+    }
+    const valid = request && typeof request === "object" && !Array.isArray(request) && request.confirmReplace === true;
+    if (phase === "confirming") {
+      if (!valid || Object.keys(request).length !== 1) throw new Error("DESKTOP_ENCRYPTION_REQUEST_INVALID");
+      this._publish({ ...this._state, phase: "importing", errorCode: "" });
+      this.settled = this._adopt(null);
+      return Object.freeze({ accepted: true });
+    }
+    const recoveryKey = valid && Object.keys(request).length === 2 && typeof request.recoveryKey === "string"
+      ? request.recoveryKey : null;
+    if (recoveryKey === null || recoveryKey.length > MAX_TYPED_RECOVERY_KEY || !/[0-9A-Za-z]/.test(recoveryKey) ||
+        !/^[0-9A-Za-z \-]+$/.test(recoveryKey)) {
+      throw new Error("DESKTOP_ENCRYPTION_REQUEST_INVALID");
+    }
+    this._publish({ ...this._state, phase: "adopting", errorCode: "" });
+    this.settled = this._adopt(recoveryKey);
+    return Object.freeze({ accepted: true });
+  }
+
+  async _adopt(recoveryKey) {
+    const archive = this._archive;
+    let adopted = false;
+    try {
+      // A continued run has no key: its Home was adopted already.
+      if (recoveryKey !== null) {
+        try {
+          const result = await this._run("adopt", { archive_relative_path: archive, recovery_key: recoveryKey });
+          adopted = true;
+          this._publish({ ...this._state, migrated: true, remainderCount: result.remainderCount });
+        } catch (error) {
+          const code = failureCode(error, "DESKTOP_ENCRYPTION_FAILED");
+          if (RETYPE_CODES.has(code)) {
+            this._publish({ ...this._state, phase: "entering", errorCode: code });
+            return this._state;
+          }
+          // Already encrypted: an earlier run adopted this Home. Importing
+          // checks that the backup belongs to it.
+          if (code !== "ENCRYPTION_NOT_REQUIRED") throw error;
+        }
+        this._publish({ ...this._state, phase: "importing" });
+      }
+      await this._run("importKeys", { archive_relative_path: archive });
+    } catch (error) {
+      return this._restart({ errorCode: failureCode(error, "DESKTOP_ENCRYPTION_FAILED"), migrated: adopted });
+    } finally {
+      recoveryKey = null;
+    }
+    this._archive = null;
+    this._publish({ ...this._state, phase: "restarting", migrated: true });
+    const restarted = await this._endBackend();
+    if (!restarted.backendRestarted) {
+      this._publish({ ...this._state, phase: "error", errorCode: "DESKTOP_ENCRYPTION_RESTART_FAILED", ...restarted });
+      return this._state;
+    }
+    this._publish({ ...this._state, phase: "restoring", ...restarted });
+    try {
+      await this._restore(archive);
+      this._publish({ ...this._state, phase: "complete", backendRestarted: true, restartErrorCode: "" });
+    } catch (error) {
+      const known = error instanceof SidecarError;
+      this._publish({ ...this._state, phase: "error", errorCode: failureCode(error, "DESKTOP_RESTORE_FAILED"),
+        backendRestarted: known && error.details?.backendRestarted === true,
+        restartErrorCode: known ? safeCode(error.details?.restartErrorCode, "") : "" });
+    }
+    return this._state;
+  }
+
+  // cancelAdopt leaves the Home as it is and restarts the backend.
+  cancelAdopt() {
+    if (this._state.mode !== "adopt" || !["entering", "confirming"].includes(this._state.phase)) {
+      throw new Error("DESKTOP_ENCRYPTION_CANCEL_NOT_ALLOWED");
+    }
+    this.settled = this._restart({ errorCode: "DESKTOP_ENCRYPTION_CANCELLED" });
+    return Object.freeze({ accepted: true });
+  }
+
   // finishReview ends the review and restarts the backend.
   finishReview() {
     if (this._state.phase !== "review") throw new Error("DESKTOP_REMAINDERS_FINISH_NOT_ALLOWED");
@@ -244,22 +386,26 @@ class DesktopEncryptionFlow {
   async _restart(outcome, stopped = true) {
     this._key = null;
     this._listing = null;
+    this._archive = null;
     this._publish({ ...this._state, phase: "restarting" });
-    let backendRestarted = false, restartErrorCode = "";
-    if (stopped) {
-      try {
-        await this._end();
-        backendRestarted = true;
-      } catch (error) {
-        restartErrorCode = failureCode(error, "DESKTOP_ENCRYPTION_RESTART_FAILED");
-      }
-    }
+    const { backendRestarted, restartErrorCode } = stopped ? await this._endBackend()
+      : { backendRestarted: false, restartErrorCode: "" };
     const failed = Boolean(outcome.errorCode);
-    const review = this._state.mode === "review";
+    const review = this._state.mode === "review", adopt = this._state.mode === "adopt";
     this._publish({ ...this._state, phase: failed ? "error" : "complete", migrated: outcome.migrated === true,
-      remainderCount: review ? this._state.remainderCount : Number.isSafeInteger(outcome.remainderCount) ? outcome.remainderCount : null,
+      remainderCount: review || adopt ? this._state.remainderCount
+        : Number.isSafeInteger(outcome.remainderCount) ? outcome.remainderCount : null,
       errorCode: outcome.errorCode || "", backendRestarted, restartErrorCode });
     return this._state;
+  }
+
+  async _endBackend() {
+    try {
+      await this._end();
+      return { backendRestarted: true, restartErrorCode: "" };
+    } catch (error) {
+      return { backendRestarted: false, restartErrorCode: failureCode(error, "DESKTOP_ENCRYPTION_RESTART_FAILED") };
+    }
   }
 
   _publish(state) {
@@ -269,4 +415,15 @@ class DesktopEncryptionFlow {
   }
 }
 
-module.exports = { DesktopEncryptionFlow };
+// restoreAdoptedBackup is the last step of a restore from another PC: the
+// ordinary restore, on the backend that started on the adopted Home. It
+// succeeds only on a complete, committed restore that restarted the backend.
+async function restoreAdoptedBackup(supervisor, archive) {
+  const result = await supervisor.restoreBackup({ confirmWritersStopped: true, archiveRelativePath: archive });
+  const restore = publicRestore(result?.restore);
+  if (!restore?.success || !restore.complete || restore.recovery || result?.backendRestarted !== true) {
+    throw new SidecarError("DESKTOP_RESTORE_RESULT_INVALID", { backendRestarted: result?.backendRestarted === true });
+  }
+}
+
+module.exports = { DesktopEncryptionFlow, restoreAdoptedBackup };
