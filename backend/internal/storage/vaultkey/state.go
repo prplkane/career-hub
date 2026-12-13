@@ -31,6 +31,7 @@ const (
 	CodeRecoveryMalformed = "RECOVERY_KEY_MALFORMED"
 	CodeRecoveryIncorrect = "RECOVERY_KEY_INCORRECT"
 	CodePurposeInvalid    = "VAULT_KEY_PURPOSE_INVALID"
+	CodeSlotConflict      = "VAULT_KEY_SLOT_CONFLICT"
 )
 
 // Error carries a stable code and fixed, content-free text.

@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -302,6 +303,34 @@ func (m *Manager) StoreWindowsSlot(v *Vault) error {
 		return operationError("write", err)
 	}
 	return nil
+}
+
+// AdoptWindowsSlot writes the unlocked key to this account's Windows slot
+// unless that slot already holds it, for a vault opened with the recovery key
+// on another PC. A slot holding a different key is never overwritten: it
+// returns CodeSlotConflict. created reports whether this call wrote the slot.
+func (m *Manager) AdoptWindowsSlot(v *Vault) (created bool, err error) {
+	if v == nil || len(v.key) != KeyBytes {
+		return false, failure(CodeKeyInvalid)
+	}
+	target, err := m.target(v.state.DataHomeID, v.state.KeyID)
+	if err != nil {
+		return false, err
+	}
+	existing, found, err := m.backend.Read(target)
+	if err != nil {
+		return false, operationError("read", err)
+	}
+	if found {
+		if subtle.ConstantTimeCompare(existing, v.key) != 1 {
+			return false, failure(CodeSlotConflict)
+		}
+		return false, nil
+	}
+	if err := m.backend.Write(target, bytes.Clone(v.key)); err != nil {
+		return false, operationError("write", err)
+	}
+	return true, nil
 }
 
 // DiscardWindowsSlot deletes the Windows slot of a key that never protected
