@@ -16,12 +16,16 @@ const (
 	EncryptionRecoverCommand          = "data_home_encryption_recover"
 	EncryptionRemaindersCommand       = "data_home_encryption_remainders"
 	EncryptionRemoveRemaindersCommand = "data_home_encryption_remainders_remove"
+	EncryptionAdoptCommand            = "data_home_encryption_adopt"
+	EncryptionImportKeysCommand       = "data_home_encryption_import_keys"
 
 	EncryptionPreparedEvent          = "data_home_encryption_prepared"
 	EncryptionMigratedEvent          = "data_home_encryption_migrated"
 	EncryptionRecoveredEvent         = "data_home_encryption_recovered"
 	EncryptionRemaindersEvent        = "data_home_encryption_remainders_listed"
 	EncryptionRemaindersRemovedEvent = "data_home_encryption_remainders_removed"
+	EncryptionAdoptedEvent           = "data_home_encryption_adopted"
+	EncryptionKeysImportedEvent      = "data_home_encryption_keys_imported"
 
 	// MaxRemainderRemovals bounds one removal request so that it and its
 	// result fit in one record.
@@ -31,12 +35,19 @@ const (
 	maxRemainderPathBytes = 512
 	// maxRemainderOffset bounds where a listing page starts.
 	maxRemainderOffset = 1 << 20
+	// maxTypedRecoveryKeyBytes bounds a recovery key as the owner typed it.
+	maxTypedRecoveryKeyBytes = 128
+	// maxImportedKeys bounds the document key count a record reports.
+	maxImportedKeys = 1 << 16
 )
 
 // EncryptionRequest is one encryption maintenance command. RecoveryKeySavedFor
 // is set for migrate, DropOlderLogLines for recover (the owner chose to finish
 // without the backup holding the legacy log's older lines), Offset for the
 // remainder list (the page starts at that item) and Remove for removal.
+// ArchiveRelativePath names the encrypted backup for adopt and key import;
+// RecoveryKey is the key the owner typed for adopt. It is never logged,
+// returned or placed in an error.
 type EncryptionRequest struct {
 	Command             string
 	Start               StartRecord
@@ -44,18 +55,22 @@ type EncryptionRequest struct {
 	DropOlderLogLines   bool
 	Offset              int
 	Remove              []string
+	ArchiveRelativePath string
+	RecoveryKey         string
 }
 
 // IsEncryptionCommand reports whether command is an encryption command.
 func IsEncryptionCommand(command string) bool {
 	return oneOf(command, EncryptionPrepareCommand, EncryptionMigrateCommand, EncryptionRecoverCommand,
-		EncryptionRemaindersCommand, EncryptionRemoveRemaindersCommand)
+		EncryptionRemaindersCommand, EncryptionRemoveRemaindersCommand, EncryptionAdoptCommand, EncryptionImportKeysCommand)
 }
 
 // ParseEncryptionMaintenance reads an encryption command. Each one states
 // that every writer is stopped. Migrate repeats the key id prepare returned,
 // as the owner's confirmation that its recovery key is saved; removal names
-// the confirmed remainders by fingerprint.
+// the confirmed remainders by fingerprint. Adopt names an encrypted backup
+// under backups/ and carries the recovery key the owner typed; key import
+// names the same backup.
 func ParseEncryptionMaintenance(payload map[string]any, paths PathOptions) (EncryptionRequest, error) {
 	var request EncryptionRequest
 	command, ok := payload["command"].(string)
@@ -76,6 +91,10 @@ func ParseEncryptionMaintenance(payload map[string]any, paths PathOptions) (Encr
 		if _, present := payload["confirm_drop_older_log_lines"]; present {
 			fields = append(fields, "confirm_drop_older_log_lines")
 		}
+	case EncryptionAdoptCommand:
+		fields = append(fields, "archive_relative_path", "recovery_key")
+	case EncryptionImportKeysCommand:
+		fields = append(fields, "archive_relative_path")
 	}
 	if !exactFields(payload, fields...) {
 		return request, failure("SIDECAR_RECORD_INVALID_FIELDS")
@@ -112,6 +131,21 @@ func ParseEncryptionMaintenance(payload map[string]any, paths PathOptions) (Encr
 			}
 			request.Offset = offset
 		}
+	case EncryptionAdoptCommand, EncryptionImportKeysCommand:
+		archive, ok := payload["archive_relative_path"].(string)
+		if !ok || !ValidBackupArchivePath(archive) {
+			return EncryptionRequest{}, failure("SIDECAR_BACKUP_DESTINATION_INVALID")
+		}
+		request.ArchiveRelativePath = archive
+		if command == EncryptionAdoptCommand {
+			// Checked here only for shape; the vault reads any case, with or
+			// without hyphens and spaces, and reports a malformed key itself.
+			key, ok := payload["recovery_key"].(string)
+			if !ok || !typedRecoveryKey(key) {
+				return EncryptionRequest{}, failure("SIDECAR_RECORD_INVALID_FIELDS")
+			}
+			request.RecoveryKey = key
+		}
 	case EncryptionRemoveRemaindersCommand:
 		values, ok := payload["remove"].([]any)
 		if !ok || len(values) == 0 || len(values) > MaxRemainderRemovals {
@@ -143,13 +177,22 @@ func EncryptionPreparedRecord(keyID, recoveryKey string) (map[string]any, error)
 	}, nil
 }
 
-// EncryptionFinishedRecord reports a finished migration or recovery and how
-// many remainders it left for the owner to review.
+// EncryptionFinishedRecord reports a finished migration, recovery or adoption
+// and how many remainders it left for the owner to review.
 func EncryptionFinishedRecord(event string, remainderCount int) (map[string]any, error) {
-	if (event != EncryptionMigratedEvent && event != EncryptionRecoveredEvent) || remainderCount < 0 {
+	if !oneOf(event, EncryptionMigratedEvent, EncryptionRecoveredEvent, EncryptionAdoptedEvent) || remainderCount < 0 {
 		return nil, failure("SIDECAR_OUTPUT_INVALID")
 	}
 	return map[string]any{"event": event, "protocol_version": Version, "remainder_count": remainderCount}, nil
+}
+
+// EncryptionKeysImportedRecord reports how many document keys an import
+// stored; keys already present are not counted.
+func EncryptionKeysImportedRecord(imported int) (map[string]any, error) {
+	if imported < 0 || imported > maxImportedKeys {
+		return nil, failure("SIDECAR_OUTPUT_INVALID")
+	}
+	return map[string]any{"event": EncryptionKeysImportedEvent, "protocol_version": Version, "imported_count": imported}, nil
 }
 
 // RemainderOutput is one listed remainder. Path is Home-relative.
@@ -279,6 +322,25 @@ func validRecoveryKeyText(value string) bool {
 		}
 	}
 	return true
+}
+
+// typedRecoveryKey accepts letters, digits, hyphens and spaces, with at least
+// one letter or digit.
+func typedRecoveryKey(value string) bool {
+	if len(value) > maxTypedRecoveryKeyBytes {
+		return false
+	}
+	seen := false
+	for _, c := range value {
+		switch {
+		case c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z':
+			seen = true
+		case c == '-' || c == ' ':
+		default:
+			return false
+		}
+	}
+	return seen
 }
 
 func validRemainderPath(value string) bool {

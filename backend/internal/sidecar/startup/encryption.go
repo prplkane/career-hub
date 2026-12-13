@@ -12,13 +12,15 @@ import (
 )
 
 // EncryptionOutcome is what one encryption command returns. Prepared is set
-// by prepare, Result by migrate and recover, Listing by the remainder list
-// and Removed by removal. The caller forgets Prepared.RecoveryKey.
+// by prepare, Result by migrate, recover and adopt, Listing by the remainder
+// list, Removed by removal and Imported by key import. The caller forgets
+// Prepared.RecoveryKey.
 type EncryptionOutcome struct {
 	Prepared homeencrypt.Prepared
 	Result   homeencrypt.Result
 	Listing  homeencrypt.Listing
 	Removed  homeencrypt.RemoveResult
+	Imported int
 }
 
 // encryptionStores opens the Windows account's credential store: vault key
@@ -65,6 +67,37 @@ func runEncryptionForProcess(ctx context.Context, request protocol.EncryptionReq
 	}
 	home := homeencrypt.Request{DataRoot: request.Start.DataRoot, Channel: request.Start.Channel, ConfirmWritersStopped: true}
 	switch request.Command {
+	case protocol.EncryptionAdoptCommand:
+		// The Home is plain: nothing was unlocked before this command.
+		manager, err := encryptionManager(request.Start.Channel, stores)
+		if err != nil {
+			return out, err
+		}
+		documents, p := documentStore(stores)
+		if p != nil {
+			return out, p
+		}
+		result, q := homeencrypt.Adopt(ctx, homeencrypt.AdoptRequest{Request: home, ArchiveRelativePath: request.ArchiveRelativePath, RecoveryKey: request.RecoveryKey}, manager, documents)
+		if q != nil {
+			return out, q
+		}
+		out.Result = result
+	case protocol.EncryptionImportKeysCommand:
+		// The adopted Home was unlocked through this account's slot.
+		vault, p := backupVault(source)
+		if p != nil {
+			return out, &homeencrypt.Error{Code: "ENCRYPTION_VAULT_UNAVAILABLE"}
+		}
+		defer vault.Forget()
+		documents, q := documentStore(stores)
+		if q != nil {
+			return out, &homeencrypt.Error{Code: "ENCRYPTION_VAULT_UNAVAILABLE"}
+		}
+		imported, r := homeencrypt.ImportDocumentKeys(ctx, homeencrypt.ImportRequest{Request: home, ArchiveRelativePath: request.ArchiveRelativePath}, vault, documents)
+		out.Imported = imported
+		if r != nil {
+			return out, r
+		}
 	case protocol.EncryptionPrepareCommand, protocol.EncryptionMigrateCommand, protocol.EncryptionRecoverCommand:
 		manager, err := encryptionManager(request.Start.Channel, stores)
 		if err != nil {
@@ -78,12 +111,9 @@ func runEncryptionForProcess(ctx context.Context, request protocol.EncryptionReq
 			}
 			out.Prepared = prepared
 		case protocol.EncryptionMigrateCommand:
-			if stores.documents == nil {
-				return out, &homeencrypt.Error{Code: "ENCRYPTION_BACKUP_FAILED"}
-			}
-			documents, err := stores.documents()
-			if err != nil || secretstore.IsNilBackend(documents) {
-				return out, &homeencrypt.Error{Code: "ENCRYPTION_BACKUP_FAILED"}
+			documents, p := documentStore(stores)
+			if p != nil {
+				return out, p
 			}
 			result, p := homeencrypt.Migrate(ctx, homeencrypt.MigrateRequest{Request: home, RecoveryKeySavedFor: request.RecoveryKeySavedFor}, manager.Unlock, documents)
 			if p != nil {
@@ -127,6 +157,19 @@ func runEncryptionForProcess(ctx context.Context, request protocol.EncryptionReq
 		return out, fail("SIDECAR_COMMAND_UNSUPPORTED")
 	}
 	return out, nil
+}
+
+// documentStore opens the document key store. The migration's plain backup
+// reads document keys from it; key import writes them.
+func documentStore(stores encryptionStores) (secretstore.Backend, *homeencrypt.Error) {
+	if stores.documents == nil {
+		return nil, &homeencrypt.Error{Code: "ENCRYPTION_BACKUP_FAILED"}
+	}
+	documents, err := stores.documents()
+	if err != nil || secretstore.IsNilBackend(documents) {
+		return nil, &homeencrypt.Error{Code: "ENCRYPTION_BACKUP_FAILED"}
+	}
+	return documents, nil
 }
 
 func encryptionManager(channel string, stores encryptionStores) (*vaultkey.Manager, error) {

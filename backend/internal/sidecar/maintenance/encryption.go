@@ -59,6 +59,10 @@ func executeEncryptionPayload(ctx context.Context, payload map[string]any, execu
 		record, err = protocol.EncryptionFinishedRecord(protocol.EncryptionMigratedEvent, len(out.Result.Remainders))
 	case protocol.EncryptionRecoverCommand:
 		record, err = protocol.EncryptionFinishedRecord(protocol.EncryptionRecoveredEvent, len(out.Result.Remainders))
+	case protocol.EncryptionAdoptCommand:
+		record, err = protocol.EncryptionFinishedRecord(protocol.EncryptionAdoptedEvent, len(out.Result.Remainders))
+	case protocol.EncryptionImportKeysCommand:
+		record, err = protocol.EncryptionKeysImportedRecord(out.Imported)
 	case protocol.EncryptionRemaindersCommand:
 		record, err = protocol.EncryptionRemaindersRecord(remainderOutputs(out.Listing.Remainders), request.Offset, len(out.Listing.EncryptedBackups))
 	default:
@@ -124,6 +128,9 @@ var allowedEncryptionCodes = func() map[string]bool {
 		ENCRYPTION_REQUEST_INVALID ENCRYPTION_SEALING_UNAVAILABLE ENCRYPTION_UNEXPECTED_DATABASE
 		ENCRYPTION_VAULT_MISMATCH ENCRYPTION_VAULT_STATE_INVALID ENCRYPTION_VAULT_STATE_UNWRITTEN
 		ENCRYPTION_VAULT_UNAVAILABLE ENCRYPTION_WRITER_CONFIRMATION_REQUIRED
+		ENCRYPTION_RECOVERY_KEY_MALFORMED ENCRYPTION_RECOVERY_KEY_INCORRECT
+		ENCRYPTION_ADOPT_HOME_NOT_FRESH ENCRYPTION_ADOPT_CHANNEL_MISMATCH ENCRYPTION_CREDENTIAL_CONFLICT
+		ENCRYPTION_ARCHIVE_PLAIN ENCRYPTION_ARCHIVE_UNAVAILABLE ENCRYPTION_ARCHIVE_INVALID ENCRYPTION_ARCHIVE_MISMATCH
 		DATA_HOME_UNREADABLE DATA_HOME_UNWRITABLE DATA_HOME_PERMISSIONS_UNSAFE DATA_HOME_ID_UNAVAILABLE
 		DATA_HOME_BOOTSTRAP_UNSUPPORTED INVALID_CHANNEL`) {
 		codes[code] = true
