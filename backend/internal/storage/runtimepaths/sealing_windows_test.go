@@ -131,8 +131,11 @@ func TestSealingFollowsSubRootsInsideTheHomeOnly(t *testing.T) {
 	}
 	create(t, openRoot(t, filepath.Join(home, "areas", "intake")), "run.yaml", "inside")
 	wantSealed(t, filepath.Join(home, "areas", "intake", "run.yaml"), "inside")
-	create(t, openRoot(t, filepath.Join(home, "documents")), "blob", "plain")
-	wantPlain(t, filepath.Join(home, "documents", "blob"), "plain")
+	documents := openRoot(t, filepath.Join(home, "documents"))
+	create(t, documents, "ledger.chdoc", "document envelope")
+	wantPlain(t, filepath.Join(home, "documents", "ledger.chdoc"), "document envelope")
+	create(t, documents, "blob", "unmanaged document content")
+	wantSealed(t, filepath.Join(home, "documents", "blob"), "unmanaged document content")
 	// A same-named marker below the Home root is ordinary content.
 	create(t, openRoot(t, filepath.Join(home, "areas")), MarkerFile, "nested")
 	wantSealed(t, filepath.Join(home, "areas", MarkerFile), "nested")

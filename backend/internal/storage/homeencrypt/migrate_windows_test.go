@@ -36,13 +36,13 @@ const testHomeID = "dh_0123456789abcdef0123456789abcdef"
 
 // Sealed-class files of the fixture Home and their plaintext.
 var fixtureSealed = map[string]string{
-	"jobs/a.txt":                     "synthetic job",
-	"resume_versions/a.txt":          "synthetic resume",
-	"career_vault/notes/a.md":        "synthetic note",
-	"documents/private.pdf":          "synthetic unmanaged document",
-	".careerhub-create-personal.tmp": "synthetic non-stage file",
-	"session/notes.json":             "synthetic session note",
-	"career_vault/logs/intake.jsonl": "{\"event\":\"one\"}\n{\"event\":\"two\"}\n",
+	"jobs/a.txt":                          "synthetic job",
+	"resume_versions/a.txt":               "synthetic resume",
+	"career_vault/notes/a.md":             "synthetic note",
+	"documents/private.pdf":               "synthetic unmanaged document",
+	"jobs/.careerhub-create-personal.tmp": "synthetic non-stage file",
+	"session/notes.json":                  "synthetic session note",
+	"career_vault/logs/intake.jsonl":      "{\"event\":\"one\"}\n{\"event\":\"two\"}\n",
 }
 
 // Plaintext files encryption leaves as they are, listed as remainders.
@@ -126,8 +126,16 @@ func newFixture(t *testing.T, seed string) (string, string) {
 
 func TestMigrationEncryptsAPlainHome(t *testing.T) {
 	home, slots := newFixture(t, "seed")
+	// A file outside the backup roots with a stage-like but invalid name
+	// must survive migration as sealed content.
+	const rootNonStage = ".careerhub-replace-personal.tmp"
+	const rootContent = "synthetic root non-stage content"
+	writeRaw(t, home, rootNonStage, []byte(rootContent))
 	runHelper(t, home, slots, "prepare")
 	runHelper(t, home, slots, "migrate")
+	if raw := onDisk(t, home, rootNonStage); !sealedfile.IsSealed(raw) || bytes.Contains(raw, []byte(rootContent)) {
+		t.Fatal("root-level file was not preserved as ciphertext")
+	}
 	runHelper(t, home, slots, "check")
 	runHelper(t, home, slots, "backup-roundtrip")
 }
