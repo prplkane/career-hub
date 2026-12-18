@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -331,11 +332,13 @@ func DefaultResume(s Sources) (*ResumeDraft, *Error) {
 			d.Education = append(d.Education, *x)
 		}
 	}
-	seen := map[string]bool{}
-	for _, ref := range refs {
-		if !seen[ref] && len(d.SummaryEvidenceRefs) < 30 {
-			d.SummaryEvidenceRefs = append(d.SummaryEvidenceRefs, ref)
-			seen[ref] = true
+	if slices.Contains(d.Sections, "professional_summary") {
+		seen := map[string]bool{}
+		for _, ref := range refs {
+			if !seen[ref] && len(d.SummaryEvidenceRefs) < 30 {
+				d.SummaryEvidenceRefs = append(d.SummaryEvidenceRefs, ref)
+				seen[ref] = true
+			}
 		}
 	}
 	if p.err != nil {

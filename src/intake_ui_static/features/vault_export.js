@@ -88,7 +88,8 @@ function startDownload(url, filename) {
   }
 }
 
-async function saveBlob(blob, filename) {
+// Both Vault and application-material exports use the same URL-scoped receipt.
+export async function saveBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   try {
     const desktop = window.careerHubDesktop?.vaultExport;
@@ -145,6 +146,10 @@ const SAVE_MESSAGES = {
   requested: "Download requested. Check your browser’s downloads for the result.",
 };
 
+export function exportSaveMessage(status) {
+  return SAVE_MESSAGES[status] || SAVE_MESSAGES.unconfirmed;
+}
+
 export async function initVaultExport({ client = api, root = document.querySelector("#vault-export-settings") } = {}) {
   if (!root) return;
   const button = root.querySelector("#vault-export-start");
@@ -164,7 +169,7 @@ export async function initVaultExport({ client = api, root = document.querySelec
         client, signal: AbortSignal.timeout(65_000),
         onPrepared: () => { status.textContent = "Choose where to save the export file."; },
       });
-      status.textContent = SAVE_MESSAGES[result.status] || SAVE_MESSAGES.unconfirmed;
+      status.textContent = exportSaveMessage(result.status);
       if (result.status === "saved") {
         saved.textContent = result.filename;
         saved.hidden = false;

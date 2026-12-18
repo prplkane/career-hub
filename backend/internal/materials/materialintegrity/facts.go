@@ -207,12 +207,14 @@ func CheckFacts(ctx context.Context, p *FactPolicy, sources Sources, claims []Fa
 				for _, id := range claim.ProofIDs {
 					index, ok := indexed[id]
 					if !ok {
-						parsed, e := staticTokens(proofByID[id])
+						// Compact named phrases on both sides. For example, the
+						// number in a configured "ISO 27001" is part of its name.
+						parsed, e := p.tokens(ctx, []FactClaim{{Text: proofByID[id]}})
 						if e != nil {
 							return nil, e
 						}
 						index = proofIndex{textcompat.Normalize(proofByID[id]), map[string]bool{}}
-						for _, t := range compactTokens(parsed) {
+						for _, t := range parsed[0] {
 							index.tokens[t.key] = true
 						}
 						indexed[id] = index

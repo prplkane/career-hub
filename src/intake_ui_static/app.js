@@ -53,7 +53,7 @@ import {
   state,
   toast,
 } from "./app_context.js";
-import { initApplicationMaterials, loadCoverLetterMaterial, loadResumeMaterial } from "./features/application_materials.js";
+import { beginMaterialSession, initApplicationMaterials, loadCoverLetterMaterial, loadResumeMaterial } from "./features/application_materials.js";
 import {
   closeDemandGapDrawer,
   initDemandGaps,
@@ -342,10 +342,11 @@ function discardLocalReviewChanges() {
   state.approvalPreview = null;
 }
 
-async function confirmReviewNavigation(viewName, sourceId = null) {
+async function confirmReviewNavigation(viewName, sourceId = null, materialJobId = null) {
   const remainsOnMaterialEditor = (
     state.activeView === "application-materials"
     && viewName === "application-materials"
+    && materialJobId === state.materialEditorJobId
   );
   if ((state.materialEditorDirty || state.resumeMaterialDirty || state.resumePlanDirty)
       && !remainsOnMaterialEditor) {
@@ -537,7 +538,7 @@ async function restoreLocalRoute() {
     resumeLibraryFocusId,
     legacyRoute = false,
   } = viewFromLocalRoute();
-  if (!(await confirmReviewNavigation(viewName, sourceId))) {
+  if (!(await confirmReviewNavigation(viewName, sourceId, materialJobId))) {
     replaceLocalRouteForCurrentView();
     return;
   }
@@ -549,7 +550,9 @@ async function restoreLocalRoute() {
     setSkillsHubMode(skillsMode, { persist: true, writeHistory: false });
   }
   if (viewName === "application-materials" && materialJobId) {
-    state.materialEditorJobId = materialJobId;
+    if (state.activeView !== viewName || state.materialEditorJobId !== materialJobId) {
+      beginMaterialSession(materialJobId);
+    }
     state.selectedJobId = materialJobId;
   }
   if (viewName === "job-feed") {
@@ -2945,6 +2948,7 @@ window.addEventListener("popstate", () => { void restoreLocalRoute(); });
 if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
 window.addEventListener("beforeunload", (event) => {
   if (!state.reviewDirty && !state.materialEditorDirty
+      && !state.vaultFormDirty && !state.projectFormDirty && !state.educationFormDirty
       && !state.resumeMaterialDirty && !state.resumePlanDirty && !hasUnsavedProfileChanges()) return;
   event.preventDefault();
   event.returnValue = "";
