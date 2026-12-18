@@ -269,6 +269,8 @@ function renderVault() {
 
 export async function loadVaultExperiences({ keepMessage = false, refresh = false } = {}) {
   return withVaultLoading("vault", async () => {
+    // Keep both the draft and the revision it was edited against until Save or Cancel.
+    if (state.vaultFormDirty) return;
     if (!state.skillsRegistry || refresh) await loadSkillsRegistry();
     const payload = (await getVaultSnapshot({ refresh })).experiences;
     state.vaultExperiences = payload.records || [];
@@ -311,6 +313,7 @@ export async function selectVaultExperience(recordId) {
   if (recordId === state.selectedExperienceId && state.vaultEditorMode === "edit") return;
   if (!(await confirmDiscardExperienceChanges())) return;
   state.selectedExperienceId = recordId;
+  state.vaultVisibility = selectedVaultExperience()?.archived ? "archived" : "active";
   state.vaultEditorMode = "edit";
   populateVaultExperienceForm(selectedVaultExperience());
   renderVaultExperienceList();

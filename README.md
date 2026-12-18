@@ -94,7 +94,7 @@ imports are workflow artifacts, not application Resume Library items.
 
 ## Build from source
 
-Windows x64 with Go 1.27.4 and Node 24.19.0:
+Windows x64 with Go 1.27.5 and Node 24.19.0:
 
 ```powershell
 npm ci --ignore-scripts

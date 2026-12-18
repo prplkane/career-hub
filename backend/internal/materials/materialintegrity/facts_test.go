@@ -24,6 +24,38 @@ func factFixture(t *testing.T) (*FactPolicy, Sources, []FactProof) {
 	return p, s, []FactProof{{"proof_a", "At Acme, a Software Engineer used Python to reduce latency 90% in January 2024. Built C++ services with SQL."}, {"proof_b", "At OtherCo, a Staff Engineer used Java to reduce latency 99% in February 2025."}}
 }
 
+func TestNumbersInsideNamesAndMultipliersAreNotCounts(t *testing.T) {
+	p, e := NewFactPolicy(context.Background(), []NamedTerm{
+		{"technology", "K8s", ""}, {"technology", "ISO 27001", ""},
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	s := fixtureIdentity().Sources
+	s.PolicySHA256, s.ProofIDs = p.SHA256(), []string{"proof_a"}
+	for _, tc := range []struct {
+		proof, claim, want string
+	}{
+		{"Maintained K8s clusters.", "Led 8 teams.", "block"},
+		{"Migrated to AWS S3.", "Led 3 teams.", "block"},
+		{"Implemented ISO 27001.", "Reviewed 27001 cases.", "block"},
+		{"Maintained 8 K8s clusters.", "Maintained 8 K8s clusters.", "pass"},
+		{"Handled 20 orders.", "Processed 20x more orders.", "block"},
+		{"Handled 20 orders.", "Processed 20 × more orders.", "block"},
+		{"Improved throughput 20x.", "Handled 20 orders.", "block"},
+		{"Improved throughput 20x.", "Improved throughput 20 X.", "pass"},
+		{"Improved throughput 20×.", "Improved throughput 20×.", "pass"},
+	} {
+		t.Run(tc.claim, func(t *testing.T) {
+			c := FactClaim{Path: "summary", Text: tc.claim, ProofIDs: s.ProofIDs}
+			got, err := CheckFacts(context.Background(), p, s, []FactClaim{c}, []FactProof{{"proof_a", tc.proof}}, nil)
+			if err != nil || got.Validation.Status != tc.want {
+				t.Fatalf("proof %q, expected %s, result %+v, error %v", tc.proof, tc.want, got, err)
+			}
+		})
+	}
+}
+
 func TestFactGateOwnCitationsAndExactTokenKinds(t *testing.T) {
 	p, s, proofs := factFixture(t)
 	for _, c := range []struct {

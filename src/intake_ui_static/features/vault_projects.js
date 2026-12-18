@@ -138,6 +138,7 @@ function renderProjects() {
 
 export async function loadVaultProjects({ keepMessage = false, refresh = false } = {}) {
   return withVaultLoading("projects", async () => {
+    if (state.projectFormDirty) return;
     if (!state.skillsRegistry || refresh) await loadSkillsRegistry();
     const payload = (await getVaultSnapshot({ refresh })).projects;
     state.vaultProjects = payload.records || [];
@@ -168,6 +169,7 @@ export function selectVaultProject(recordId) {
   if (recordId === state.selectedProjectId && state.projectEditorMode === "edit") return;
   if (state.projectFormDirty && !window.confirm("Discard unsaved project changes?")) return;
   state.selectedProjectId = recordId;
+  state.projectVisibility = selectedVaultProject()?.archived ? "archived" : "active";
   state.projectEditorMode = "edit";
   populateProjectForm(selectedVaultProject());
   renderProjectList();

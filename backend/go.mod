@@ -1,6 +1,6 @@
 module careerhub.local/backend
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/emersion/go-imap/v2 v2.0.0-beta.8
@@ -8,7 +8,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/signintech/gopdf v0.38.3
 	go.yaml.in/yaml/v4 v4.0.0-rc.6
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	lukechampine.com/adiantum v1.1.1
@@ -21,5 +21,5 @@ require (
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/phpdave11/gofpdi v1.0.14-0.20211212211723-1f10f9844311 // indirect
 	github.com/pkg/errors v0.8.1 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 )

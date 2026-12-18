@@ -140,6 +140,41 @@ func TestMaterialRequestAndMissingSourcesWithoutIO(t *testing.T) {
 	}
 }
 
+func TestResumeSummaryEvidenceFollowsSectionSelection(t *testing.T) {
+	c := resumeplan.Catalog{
+		VaultRevision: "sha256:" + strings.Repeat("b", 64),
+		Experiences: []resumeplan.ExperienceSource{{
+			ID: "work", Company: "Example", Role: "Analyst", Dates: "2024",
+			Proofs: []resumeplan.Proof{{ID: "proof", Claim: "Prepared monthly reports."}},
+		}},
+	}
+	p := resumeplan.Default("sample", strings.Repeat("a", 64), c)
+	p.Experiences[0].Decision = "include"
+	p.Experiences[0].ProofIDs = []string{"proof"}
+	s := Sources{JobID: p.JobID, Company: "Example", RoleTitle: "Analyst",
+		ProfileRevision: c.VaultRevision, Candidate: sampleCover().Candidate, Catalog: c,
+		Plan: &resumeplan.Editor{Fingerprint: p.JobFingerprint, Revision: 1}}
+	for _, enabled := range []bool{true, false} {
+		for i := range p.Sections {
+			if p.Sections[i].Key == "professional_summary" {
+				p.Sections[i].Included = enabled
+			}
+		}
+		s.Plan.Plan = p
+		d, err := DefaultResume(s)
+		if err != nil {
+			t.Fatal(err.Code)
+		}
+		want := []string{}
+		if enabled {
+			want = []string{"proof"}
+		}
+		if !reflect.DeepEqual(d.SummaryEvidenceRefs, want) || !reflect.DeepEqual(d.Experiences[0].Bullets[0].EvidenceRefs, []string{"proof"}) {
+			t.Fatalf("summary enabled=%v, evidence did not follow the selected sections", enabled)
+		}
+	}
+}
+
 func TestMaterialProfileDefaultsAndPlanFingerprint(t *testing.T) {
 	profile, e := cataloginput.ParseYAML([]byte("name: Example Person\ncurrent_location: Phoenix\nlocation_flexibility: Willing to relocate\ncontact:\n  email: example@example.test\n"))
 	if e != nil {

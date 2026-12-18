@@ -37,6 +37,20 @@ test("Vault export reports Windows completion, cancellation and interruption", (
   }
 });
 
+test("resume and letter downloads report the chosen basename only after completion", () => {
+  for (const kind of ["Resume_First_Labs_Data_Analyst", "Cover_Letter_Other_Works"]) {
+    for (const ext of ["txt", "pdf", "docx"]) {
+      const { session, source, item, url, messages } = fixture();
+      item.getFilename = () => "Synthetic_Reviewer_" + kind + "." + ext;
+      item.getSavePath = () => path.join("private", "Selected." + ext);
+      session.emit("will-download", {}, item, source);
+      assert.deepEqual(messages, [{ url, status: "started", filename: "" }]);
+      item.emit("done", {}, "completed");
+      assert.deepEqual(messages.at(-1), { url, status: "saved", filename: "Selected." + ext });
+    }
+  }
+});
+
 test("Vault export observations belong only to the current app window and its own export blob", () => {
   const { session, source, item, url, messages, leave } = fixture();
   session.emit("will-download", {}, item, { ...source });

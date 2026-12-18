@@ -10,12 +10,20 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- Experience, Projects and Education keep unsaved entries across navigation
+  and warn before closing or refreshing with changes.
+- Material checks distinguish quantities from digits in names and multipliers.
+  Turning off the resume summary also omits its evidence references.
+- Switching jobs while a draft loads keeps the new editor usable. Both editors
+  can copy the native agent command and report the actual desktop save outcome.
 - On Windows, `npm run build:local` creates a Dev installer from uncommitted
   working files. The installer keeps updates disabled and uses the Dev Data Home.
 - Choosing another resume while an upload finishes keeps the new file's format notice.
 - When first-run setup finishes in the background, Profile keeps the result of a save already attempted.
+- Security updates to Go 1.27.5 and `golang.org/x/net` 0.64.0, including
+  the required compatible `x/sys` and `x/text` versions.
 - The backend uses the `github.com/ncruces/go-sqlite3` SQLite driver (SQLite
-  3.54.1) in place of `modernc.org/sqlite`. Database files keep the same format.
+  3.54.1) in place of `modernc.org/sqlite`. Plain database files keep the same format.
 
 ## [0.3.5] - 2026-11-24
 

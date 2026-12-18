@@ -17,10 +17,12 @@ import (
 )
 
 const (
-	MaxFactBytes       = 4 << 20
-	MaxFactTokens      = 4096
-	MaxFactWork        = 128 << 20
-	numberPattern      = `(?:[$€£]\s*)?[+-]?\d+(?:[.,]\d+)*(?:[-/]\d+(?:[-/]\d+)?)?(?:\s*(?:%|[kKmMbB]\b))?`
+	MaxFactBytes  = 4 << 20
+	MaxFactTokens = 4096
+	MaxFactWork   = 128 << 20
+	// Keep identifiers (S3, K8s) and multiplier suffixes intact. A numeral in
+	// either is not evidence for the same number as a standalone quantity.
+	numberPattern      = `\b[\p{L}_]+\d[\p{L}\d_]*|(?:[$€£]\s*)?[+-]?\d+(?:[.,]\d+)*(?:[-/]\d+(?:[-/]\d+)?)?(?:\s*(?:%|×|[kKmMbBxX]\b))?`
 	datePattern        = `\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(?:\d{1,2}(?:,\s*|\s+))?\d{4}\b`
 	placeholderPattern = `(?:\[(?:company|role|position|add|insert|todo|tbd|metric|personalize)[^\]]*\]|<(?:company|role|position|add|insert|todo|tbd|metric|personalize)[^>]*>|\b(?:TODO|TBD)\b)`
 )

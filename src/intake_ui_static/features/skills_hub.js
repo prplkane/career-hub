@@ -951,6 +951,10 @@ function selectCompetency(competencyId) {
 async function openCompetencyRecord(viewName, recordId) {
   if (!(await navigateToView(viewName))) return;
   try {
+    // Leave the draft's visibility and record type intact if the user stays with it.
+    if (viewName === "vault" && state.vaultFormDirty) return selectVaultExperience(recordId);
+    if (viewName === "projects" && state.projectFormDirty) return selectVaultProject(recordId);
+    if (viewName === "education" && state.educationFormDirty) return selectEducationRecord(recordId, "certification");
     if (viewName === "vault") {
       state.vaultVisibility = "active";
       elements.vaultSearch.value = "";

@@ -148,6 +148,7 @@ function renderEducation() {
 
 export async function loadVaultEducation({ keepMessage = false, refresh = false } = {}) {
   return withVaultLoading("education", async () => {
+    if (state.educationFormDirty) return;
     const payload = (await getVaultSnapshot({ refresh })).education;
     state.vaultSchools = payload.schools || [];
     state.vaultCertifications = payload.certifications || [];
@@ -184,10 +185,12 @@ function beginNewEducation() {
   focusTarget.focus();
 }
 
-export function selectEducationRecord(recordId) {
-  if (recordId === state.selectedEducationId && state.educationEditorMode === "edit") return;
+export function selectEducationRecord(recordId, type = state.educationType) {
+  if (type === state.educationType && recordId === state.selectedEducationId && state.educationEditorMode === "edit") return;
   if (state.educationFormDirty && !window.confirm("Discard unsaved education changes?")) return;
+  state.educationType = type;
   state.selectedEducationId = recordId;
+  state.educationVisibility = selectedEducationRecord()?.archived ? "archived" : "active";
   state.educationEditorMode = "edit";
   populateEducationForm(selectedEducationRecord());
   renderEducationList();

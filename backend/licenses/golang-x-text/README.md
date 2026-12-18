@@ -1,16 +1,17 @@
 # golang.org/x/text notices and pin
 
-Dependency: `golang.org/x/text v0.44.0` (first reviewed at v0.42.0),
-BSD-3-Clause with the upstream additional patent grant. `LICENSE` and `PATENTS`
-are copied from the checksum-verified module (Git may normalize line endings). Preserve both in any future binary packaging.
+Dependency: `golang.org/x/text v0.44.0`, BSD-3-Clause with the upstream additional
+patent grant. `LICENSE` and `PATENTS` are copied from the checksum-verified module
+(Git may normalize line endings). Preserve both in any future binary packaging.
 
-The upstream details below record the originally reviewed v0.42.0 pin.
+Upstream: <https://go.googlesource.com/text/+/refs/tags/v0.44.0>.
+Commit: `6070ac32abcdd1670599eeb3ee4d513c8184a513`.
+Published: 2026-11-09T16:29:39Z. Module directive: Go 1.26.0.
+Module sum: `h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=`.
+go.mod sum: `h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=`.
 
-Upstream: <https://go.googlesource.com/text/+/refs/tags/v0.42.0>.
-Commit: `fafe4a06967e06550e69ee42787d9902845d2a3f`.
-Published: 2026-09-08T16:29:55Z. Module directive: Go 1.26.0.
-Module sum: `h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=`.
-go.mod sum: `h1:ojzP1Z+2QtioaF8DTtO8K5q7JWVVYwZKenzujK0Zd0E=`.
+v0.44.0 is required by `golang.org/x/net v0.64.0`. The retained LICENSE and
+PATENTS hashes match this module's files.
 
 The managed-path adapter imports only `unicode/norm` and its Go-standard-library
 / same-module dependencies. The upstream module also declares development

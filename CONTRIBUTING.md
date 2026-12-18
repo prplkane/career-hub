@@ -11,7 +11,7 @@ Windows x64 is the qualified platform.
 
 | Tool | Version | Pinned in |
 | --- | --- | --- |
-| Go | 1.27.4 | `backend/go.mod` (CI uses `GOTOOLCHAIN=local`) |
+| Go | 1.27.5 | `backend/go.mod` (CI uses `GOTOOLCHAIN=local`) |
 | Node | 24.19.0 | `.nvmrc`, `desktop/package.json` |
 | Python | 3.13 (developer tools only) | `.python-version` |
 
