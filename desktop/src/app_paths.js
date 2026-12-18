@@ -11,6 +11,7 @@ const { GO_AGENT_CLIENT, GO_MANIFEST_SCHEMA_VERSION } = require("./package_manif
 const SIDECAR_CAPABILITIES = Object.freeze({
   BACKUP_CREATE_V1: "backup_create_v1",
   BACKUP_RESTORE_V1: "backup_restore_v1",
+  DATA_HOME_ENCRYPTION_V1: "data_home_encryption_v1",
   DATA_HOME_RECOVERY_V1: "data_home_recovery_v1",
   EMAIL_CREDENTIAL_RECOVERY_V1: "email_credential_recovery_v1",
 });

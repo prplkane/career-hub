@@ -38,7 +38,7 @@ func (p *resumePublication) facts() publicationFacts {
 func (*resumePublication) intentStage() string { return "resume_intent" }
 func validResumeIntent(p resumeIntent) bool {
 	h := p.Home
-	if p.Version != 1 || h.FormatVersion != 2 || !h.Initialized || !slices.Contains([]string{"dev", "stable"}, h.Channel) || len(h.DataHomeID) != 35 || !strings.HasPrefix(h.DataHomeID, "dh_") {
+	if p.Version != 1 || !datahome.KnownFormat(h.FormatVersion) || !h.Initialized || !slices.Contains([]string{"dev", "stable"}, h.Channel) || len(h.DataHomeID) != 35 || !strings.HasPrefix(h.DataHomeID, "dh_") {
 		return false
 	}
 	for _, c := range h.DataHomeID[3:] {

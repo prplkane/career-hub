@@ -96,6 +96,7 @@ test("installer config uses one full Squirrel package and canonical version", ()
   assert.deepEqual(config, {
     authors: "Career Hub Contributors",
     description: "Local-first career application workspace.",
+    loadingGif: path.resolve(__dirname, "..", "assets", "installing.gif"),
     name: "CHDesktopDev",
     noDelta: true,
     noMsi: true,
@@ -104,6 +105,10 @@ test("installer config uses one full Squirrel package and canonical version", ()
     title: "Career Hub Dev",
   });
   assert.ok(fs.statSync(config.setupIcon).isFile());
+  // An animated GIF89a with a logical screen of 420 x 250.
+  const gif = fs.readFileSync(config.loadingGif);
+  assert.equal(gif.subarray(0, 6).toString("latin1"), "GIF89a");
+  assert.deepEqual([gif.readUInt16LE(6), gif.readUInt16LE(8)], [420, 250]);
   assert.equal(forgeConfig.packagerConfig.icon + ".ico", config.setupIcon);
   assert.equal("remoteReleases" in config, false);
   assert.equal("certificateFile" in config, false);

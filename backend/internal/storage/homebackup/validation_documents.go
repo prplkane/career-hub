@@ -52,9 +52,14 @@ func validatePayloadDocuments(s payloadSource, manifest Manifest, backend keys.B
 	// Active-key availability is required even for an empty ledger or one sealed
 	// under a retained older key. Only Load/LoadKey are used; never Create/Delete.
 	master, err := manager.Load(state)
-	clear(master.Key)
 	if err != nil {
+		clear(master.Key)
 		return 0, failure("BACKUP_DOCUMENT_KEY_UNAVAILABLE")
+	}
+	p = s.keepDocumentKey(state.ActiveKeyID, master.Key)
+	clear(master.Key)
+	if p != nil {
+		return 0, p
 	}
 	if s.ctx.Err() != nil {
 		return 0, failure("BACKUP_CANCELED")
@@ -111,6 +116,9 @@ func openPayloadDocument(s payloadSource, manager *keys.Manager, homeID, relativ
 		return nil, failure("BACKUP_DOCUMENT_KEY_UNAVAILABLE")
 	}
 	defer clear(key)
+	if p := s.keepDocumentKey(header.KeyID, key); p != nil {
+		return nil, p
+	}
 	if s.ctx.Err() != nil {
 		return nil, failure("BACKUP_CANCELED")
 	}

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"careerhub.local/backend/internal/email/emailalerts"
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 func outcomeFixture(t *testing.T, name string) emailalerts.Result {
@@ -27,7 +27,7 @@ func outcomeFixture(t *testing.T, name string) emailalerts.Result {
 
 func outcomeDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

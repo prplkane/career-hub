@@ -30,9 +30,14 @@ type inventoryReader interface {
 	ListDirectoryEntries(string) ([]runtimepaths.DirectoryEntry, bool, *runtimepaths.Error)
 }
 
+// Roots returns the Home folders a full backup covers, in archive order.
+func Roots() []string {
+	return []string{"applications", "career_vault", "documents", "jobs", "outputs", "resume_versions", "templates", "logs"}
+}
+
 func selectedRoots(values []string) ([]string, *Error) {
 	if values == nil {
-		return []string{"applications", "career_vault", "documents", "jobs", "outputs", "resume_versions", "templates", "logs"}, nil
+		return Roots(), nil
 	}
 	if len(values) == 0 || len(values) > 8 {
 		return nil, failure("BACKUP_SELECTION_INVALID")

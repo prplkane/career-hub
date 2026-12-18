@@ -169,7 +169,7 @@ func TestRestoreMaintenanceNativeHelper(t *testing.T) {
 			return nil, errors.New("private provider prose")
 		}
 		return backend, nil
-	})
+	}, nil)
 	want := mode == "success" || mode == "recover-success"
 	if (err == nil) != want {
 		t.Fatal(mode, out, err)

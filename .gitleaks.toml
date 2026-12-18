@@ -9,6 +9,8 @@ regexes = [
   '''synthetic-key-123''',
   '''key_0123456789abcdef0123456789abcdef''',
   '''dh_0123456789abcdef0123456789abcdef''',
+  # Fixed HKDF output from the vaultkey counting-random known-answer test.
+  '''afac585a53c2be44c701523a23f6cb1c01a572af6d78597a24b4fc6a7ab29f0f''',
 ]
 paths = [
   '''^extension/manifest\.json$''',

@@ -1,10 +1,12 @@
 package homebackup
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"strings"
 
 	"careerhub.local/backend/internal/intake/resumelibrary"
@@ -12,6 +14,7 @@ import (
 	"careerhub.local/backend/internal/skills/cataloginput"
 	"careerhub.local/backend/internal/storage/documents/keys"
 	"careerhub.local/backend/internal/storage/runtimepaths"
+	"careerhub.local/backend/internal/storage/sealedfile"
 	"careerhub.local/backend/internal/textcompat"
 	"careerhub.local/backend/internal/vault/vaultread"
 	"golang.org/x/text/unicode/norm"
@@ -32,6 +35,25 @@ type payloadSource struct {
 	root   *runtimepaths.Root
 	prefix string
 	files  map[string]File
+	vault  *Vault // nil for a plain Home
+	// documentKeys, when not nil, collects every document key that validation
+	// loads (the active key and each key an envelope names), for vault.json.
+	documentKeys map[string][]byte
+}
+
+// keepDocumentKey records a copy of a loaded document key when s collects them.
+func (s payloadSource) keepDocumentKey(keyID string, key []byte) *Error {
+	if s.documentKeys == nil {
+		return nil
+	}
+	if _, seen := s.documentKeys[keyID]; seen {
+		return nil
+	}
+	if len(s.documentKeys) >= maxDocumentKeys || len(key) != documentKeyBytes || !validDocumentKeyID(keyID) {
+		return failure("BACKUP_VAULT_INVALID")
+	}
+	s.documentKeys[keyID] = bytes.Clone(key)
+	return nil
 }
 
 // ValidateSnapshot validates manifest-bound staged contents without migration,
@@ -39,10 +61,13 @@ type payloadSource struct {
 // maintenance admission and writer quiescence. Only a supplied existing-key
 // backend can authenticate encrypted documents; no credentials are exported.
 func ValidateSnapshot(ctx context.Context, dataRoot, snapshot string, input Manifest, backend keys.Backend) (result *PayloadValidation, problem *Error) {
-	return validateSnapshot(ctx, dataRoot, snapshot, input, backend, validatePayloadDatabase)
+	return validateSnapshot(ctx, dataRoot, snapshot, input, backend, nil, nil, validatePayloadDatabase)
 }
 
-func validateSnapshot(ctx context.Context, dataRoot, snapshot string, input Manifest, backend keys.Backend, database func(payloadSource, string, *int64) (*int64, int, *Error)) (result *PayloadValidation, problem *Error) {
+// validateSnapshot validates a plain Home's payload when vault is nil, else an
+// encrypted Home's stored bytes under that vault. A non-nil documentKeys
+// collects the document keys validation loads; the caller clears them.
+func validateSnapshot(ctx context.Context, dataRoot, snapshot string, input Manifest, backend keys.Backend, vault *Vault, documentKeys map[string][]byte, database func(payloadSource, string, *int64) (*int64, int, *Error)) (result *PayloadValidation, problem *Error) {
 	if ctx == nil || ctx.Err() != nil {
 		return nil, failure("BACKUP_CANCELED")
 	}
@@ -67,11 +92,14 @@ func validateSnapshot(ctx context.Context, dataRoot, snapshot string, input Mani
 	if root.RequireProcessOwnership() != nil {
 		return nil, failure("BACKUP_OWNERSHIP_REQUIRED")
 	}
-	source := payloadSource{ctx: ctx, root: root, prefix: snapshot + "/", files: map[string]File{}}
+	source := payloadSource{ctx: ctx, root: root, prefix: snapshot + "/", files: map[string]File{}, vault: vault, documentKeys: documentKeys}
 	for _, file := range manifest.Files {
 		source.files[file.RelativePath] = file
 	}
 	if p = validatePayloadPaths(manifest.Files); p != nil {
+		return nil, p
+	}
+	if p = validatePayloadSeals(source, manifest.Files); p != nil {
 		return nil, p
 	}
 	result = &PayloadValidation{}
@@ -183,6 +211,9 @@ func (s payloadSource) read(relative string, limit int64) ([]byte, bool, *Error)
 	if !present {
 		return nil, false, nil
 	}
+	if s.vault != nil {
+		return s.readStored(relative, file, limit)
+	}
 	if file.SizeBytes > limit {
 		return nil, false, failure("BACKUP_PAYLOAD_LIMIT")
 	}
@@ -201,6 +232,36 @@ func (s payloadSource) read(relative string, limit int64) ([]byte, bool, *Error)
 		return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
 	}
 	return raw, true, nil
+}
+
+// validatePayloadSeals opens every sealed-class file of an encrypted Home under
+// its vault, so a backup never carries a plaintext or foreign-sealed file where
+// the Home keeps sealed ones, even one no semantic check reads.
+func validatePayloadSeals(s payloadSource, files []File) *Error {
+	if s.vault == nil {
+		return nil
+	}
+	for _, file := range files {
+		sealed, pathProblem := runtimepaths.SealedHomePath(file.RelativePath)
+		if pathProblem != nil {
+			return failure("BACKUP_PAYLOAD_PATH_INVALID")
+		}
+		if !sealed {
+			// Backup roots contain no session files or recovery workspaces.
+			// Outside the canonical document formats, only the database may
+			// be stored without the file-sealing envelope.
+			if file.RelativePath != databasePath && !strings.HasPrefix(file.RelativePath, "documents/") {
+				return failure("BACKUP_PAYLOAD_NOT_SEALED")
+			}
+			continue
+		}
+		plain, _, p := s.read(file.RelativePath, sealedfile.MaxPlaintextBytes)
+		clear(plain)
+		if p != nil {
+			return p
+		}
+	}
+	return nil
 }
 
 func validatePayloadVault(s payloadSource) (bool, *Error) {
@@ -287,4 +348,59 @@ func validatePayloadJobs(s payloadSource, files []File) (int, *Error) {
 		count++
 	}
 	return count, nil
+}
+
+// readStored reads an encrypted Home's staged file as stored, checks it against
+// the manifest's stored size and digest, then returns its plaintext. limit
+// applies to the plaintext.
+func (s payloadSource) readStored(relative string, file File, limit int64) (plain []byte, present bool, problem *Error) {
+	stored := s.vault.storedLimit(relative, limit)
+	if file.SizeBytes > stored {
+		return nil, false, failure("BACKUP_PAYLOAD_LIMIT")
+	}
+	lease, p := s.root.OpenBackupRead(s.ctx, s.prefix+relative, stored)
+	if p != nil {
+		if s.ctx.Err() != nil {
+			return nil, false, failure("BACKUP_CANCELED")
+		}
+		return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+	}
+	defer func() {
+		if lease.Close() != nil && problem == nil {
+			clear(plain)
+			plain, present, problem = nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+		}
+	}()
+	if lease.Size() != file.SizeBytes {
+		return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+	}
+	raw := make([]byte, int(file.SizeBytes))
+	for offset := 0; offset < len(raw); {
+		end := min(offset+runtimepaths.MaxBackupReadChunk, len(raw))
+		n, err := lease.ReadAt(raw[offset:end], int64(offset))
+		if n != end-offset || err != nil && err != io.EOF {
+			clear(raw)
+			if s.ctx.Err() != nil {
+				return nil, false, failure("BACKUP_CANCELED")
+			}
+			return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+		}
+		offset = end
+	}
+	if s.ctx.Err() != nil {
+		return nil, false, failure("BACKUP_CANCELED")
+	}
+	digest := sha256.Sum256(raw)
+	if hex.EncodeToString(digest[:]) != file.SHA256 || lease.Check() != nil {
+		return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+	}
+	plain, problem = s.vault.unseal(relative, raw)
+	if problem != nil {
+		return nil, false, problem
+	}
+	if int64(len(plain)) > limit {
+		clear(plain)
+		return nil, false, failure("BACKUP_PAYLOAD_LIMIT")
+	}
+	return plain, true, nil
 }

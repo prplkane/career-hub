@@ -20,7 +20,10 @@ const restorePrefix = ".career_hub_staging/restores/"
 // outcome; never adopt an existing namespace or retry an uncertain file write.
 // consume may validate, not activate: the archive and namespace remain pinned
 // until it returns, and late close failures invalidate readiness, not disk facts.
-func withExtractedRestore(ctx context.Context, root *runtimepaths.Root, archivePath, snapshot string, consume func(Manifest) *Error) (result snapshotPreparation, problem *Error) {
+// vault is the destination Home's vault, nil for a plain Home. An encrypted
+// archive is authenticated under it before anything is extracted, and the two
+// must agree: a plain archive never restores into an encrypted Home or back.
+func withExtractedRestore(ctx context.Context, root *runtimepaths.Root, archivePath, snapshot string, vault *Vault, consume func(Manifest) *Error) (result snapshotPreparation, problem *Error) {
 	result.Namespace = runtimepaths.DirectoryNotCreated
 	result.LastFile = runtimepaths.StreamPublication{Outcome: runtimepaths.FileNotPublished, CleanupConfirmed: true}
 	if ctx == nil || ctx.Err() != nil {
@@ -46,6 +49,9 @@ func withExtractedRestore(ctx context.Context, root *runtimepaths.Root, archiveP
 	}()
 	archive, problem := Inspect(ctx, lease, lease.Size())
 	if problem != nil {
+		return result, problem
+	}
+	if problem = archive.Authenticate(vault); problem != nil {
 		return result, problem
 	}
 	manifest := archive.Manifest()

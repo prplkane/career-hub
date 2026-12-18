@@ -135,6 +135,10 @@ func TestDocumentRecoveryKindAdmissionIsOwnerSpecific(t *testing.T) {
 			map[string]bool{datahome.NewJobRecoveryPath: true}},
 		{"recover approval pending", protocol.DocumentMigrationRecoverCommand, documentmigration.CodeRecoveryFailed,
 			map[string]bool{datahome.ApprovalRecoveryPath: true}},
+		{"plan encryption pending", protocol.DocumentMigrationPlanCommand, documentmigration.CodeDataHomeInvalid,
+			map[string]bool{datahome.EncryptionRecoveryPath: true}},
+		{"recover encryption pending", protocol.DocumentMigrationRecoverCommand, documentmigration.CodeRecoveryFailed,
+			map[string]bool{datahome.EncryptionRecoveryPath: true}},
 		{"recover ambiguous", protocol.DocumentMigrationRecoverCommand, documentmigration.CodeRecoveryFailed,
 			map[string]bool{datahome.DocumentRecoveryPath: true, datahome.NewJobRecoveryPath: true}},
 	}

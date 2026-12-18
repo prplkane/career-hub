@@ -147,7 +147,7 @@ func TestAgentContextProcessHelper(t *testing.T) {
 		request.Channel = "stable"
 	}
 	if prepared {
-		db, err := sql.Open("sqlite", filepath.Join(req.Start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
+		db, err := sql.Open("sqlite3", filepath.Join(req.Start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +201,7 @@ func TestAgentContextProcessHelper(t *testing.T) {
 			writeFixture(t, req.Start.DataRoot, "career_vault/profile.yaml", "name: late\n")
 		}
 		if stage == "before_read" && req.Mode == "writer_reservation" {
-			db, e := sql.Open("sqlite", filepath.Join(req.Start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
+			db, e := sql.Open("sqlite3", filepath.Join(req.Start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
 			if e != nil {
 				t.Fatal(e)
 			}

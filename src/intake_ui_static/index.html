@@ -2211,7 +2211,8 @@
       <section class="settings-section" id="desktop-backup-settings" aria-labelledby="desktop-backup-title" hidden>
         <div class="settings-section-heading">
           <h3 id="desktop-backup-title">Local backup</h3>
-          <p>Save a verified ZIP inside your Data Home. Documents remain encrypted and still require this computer’s existing keys. This is not a portable recovery kit.</p>
+          <p>Save a verified ZIP inside your Data Home. An encrypted workspace creates an encrypted backup that can be restored on another PC with your recovery key. For a plain workspace, saved documents still require this computer’s existing keys.</p>
+          <p>Keep a copy of the encrypted ZIP outside this PC, with the recovery key stored separately.</p>
           <p>Allow space for a working copy and the ZIP. After a verified backup, its temporary copy is removed. Failed or interrupted copies and restore history are kept.</p>
         </div>
         <label class="desktop-update-preference" for="desktop-backup-confirm">
@@ -2227,11 +2228,39 @@
           <button type="button" class="secondary-button compact-button" id="desktop-backup-start" disabled>Create local backup</button>
         </div>
       </section>
+      <section class="settings-section" id="desktop-encryption-settings" aria-labelledby="desktop-encryption-title" hidden>
+        <div class="settings-section-heading">
+          <h3 id="desktop-encryption-title">Encryption at rest</h3>
+          <p id="desktop-encryption-summary">Encrypt the database and managed career files in this Data Home. Windows unlocks the workspace automatically. Save your recovery key and create an encrypted backup to restore on a new PC.</p>
+          <p>File names and sizes remain visible. Review older plain copies after encryption.</p>
+        </div>
+        <div id="desktop-encryption-controls">
+          <label class="desktop-update-preference" for="desktop-encryption-confirm">
+            <input id="desktop-encryption-confirm" type="checkbox">
+            <span><strong>Other Career Hub copies and data-editing tools are closed</strong><small>Career Hub stops its own service while it works on the Data Home. Close any other tools writing to it yourself.</small></span>
+          </label>
+          <div class="desktop-update-status" aria-live="polite" aria-atomic="true">
+            <span id="desktop-encryption-status">Save your work before starting.</span>
+            <code id="desktop-encryption-error" hidden></code>
+          </div>
+          <div class="desktop-update-actions">
+            <button type="button" class="secondary-button compact-button" id="desktop-encryption-start" disabled>Encrypt this workspace</button>
+            <button type="button" class="secondary-button compact-button" id="desktop-encryption-review" disabled hidden>Review plain copies</button>
+          </div>
+          <div class="desktop-update-status" id="desktop-encryption-adopt-note">
+            <strong id="desktop-encryption-adopt-title">Moving to a new PC?</strong>
+            <span id="desktop-encryption-adopt-text">On a fresh installation, put the encrypted backup ZIP in this workspace’s backups folder and restore it with your recovery key. The backup replaces this workspace’s data; a plain copy of the current data stays in the backups folder.</span>
+          </div>
+          <div class="desktop-update-actions">
+            <button type="button" class="secondary-button compact-button" id="desktop-encryption-adopt" disabled>Restore from another PC…</button>
+          </div>
+        </div>
+      </section>
       <section class="settings-section" id="desktop-restore-settings" aria-labelledby="desktop-restore-title" hidden>
         <div class="settings-section-heading">
           <h3 id="desktop-restore-title">Restore local backup</h3>
           <p>Choose a ZIP from this workspace’s backups folder. Restoring replaces the sections held in that archive; the previous data is retained for recovery. Other folders are not imported.</p>
-          <p>Keep space for validation copies and retained data. Encrypted documents require their existing local keys; email may need a fresh connection.</p>
+          <p>Keep space for validation copies and retained data. An encrypted workspace requires an encrypted backup of the same Data Home. Keep plain pre-encryption backups as recovery copies until a new encrypted backup is verified. Email may need a fresh connection.</p>
         </div>
         <div class="desktop-update-actions">
           <button type="button" class="secondary-button compact-button" id="desktop-restore-choose">Choose backup…</button>

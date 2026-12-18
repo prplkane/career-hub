@@ -15,7 +15,8 @@ over the loopback HTTP API (`internal/sidecar/httpapi`).
 ## Toolchain and checks
 
 Use Go 1.27.5 with `GOTOOLCHAIN=local` for controlled offline builds. The build
-is CGO-free (`CGO_ENABLED=0`); SQLite is the pure-Go `modernc.org/sqlite`.
+is CGO-free (`CGO_ENABLED=0`); SQLite is `github.com/ncruces/go-sqlite3`, a Go
+translation of SQLite.
 Windows x64 is the qualified target, and native builds and tests are required
 even when cross-compilation succeeds.
 
@@ -53,7 +54,7 @@ comment (`go doc ./internal/<directory>/<package>`).
 | Directory | Packages |
 | --- | --- |
 | `sidecar/` | `startup`, `runtime`, `protocol`, `httpapi`, `readonly`, `assessment`, `maintenance` |
-| `storage/` | `datahome` (with `datahome/privacy`), `runtimepaths`, `sqlitestore`, `operationgate`, `homebackup`, `documentmigration`, `documents` (with `envelope`, `keys`, `ledger`, `legacydpapi`), `secretstore` |
+| `storage/` | `datahome` (with `datahome/privacy`), `runtimepaths`, `sqlitestore`, `operationgate`, `homebackup`, `documentmigration`, `documents` (with `envelope`, `keys`, `ledger`, `legacydpapi`), `secretstore`, `vaultkey`, `sealedfile` |
 | `vault/` | `vaultread`, `vaultwrite`, `vaultsetup`, `calendarinput`, `eligibilityfacts` |
 | `skills/` | `catalog`, `matching`, `resolver`, `cataloginput`, `catalogstore`, `catalogtransaction`, `catalogwrite`, `competencyexplorer`, `demandgaps` |
 | `intake/` | `intakeextract`, `intakeread`, `intakereview`, `intakeview`, `sourceupload`, `resumelibrary`, `resumeplan` |
@@ -68,7 +69,14 @@ comment (`go doc ./internal/<directory>/<package>`).
 Notes on a few packages whose names undersell them:
 
 - `runtimepaths` is the filesystem-safety layer: rooted walks, Windows ACL and
-  ownership checks, atomic replace, and single-owner Data Home claims.
+  ownership checks, atomic replace, single-owner Data Home claims, and the
+  file sealing (encryption at rest, format in `sealedfile`) for managed Data
+  Home files. SQLite and the canonical document store have their own encryption.
+- `homebackup` backs up an encrypted Data Home as the ciphertext it stores
+  (archive format 3) and authenticates the archive under the Home's vault key
+  before a restore extracts anything. The archive also carries the document
+  keys wrapped under the vault key. File names, sizes and the manifest's paths
+  stay readable in the ZIP.
 - `textcompat` reproduces Python 3.12 / Unicode 15 case folding and whitespace
   rules from pinned Unicode data. Stored skill keys depend on it, so it cannot
   be swapped for `golang.org/x/text/cases` without a data migration.

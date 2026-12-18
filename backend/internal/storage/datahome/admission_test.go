@@ -22,7 +22,7 @@ func TestMarkerSourceTypesAndOrder(t *testing.T) {
 		{"overwritten-infinity", strings.Replace(validMarker, `"format_version":2`, `"format_version":-Infinity,"format_version":2`, 1), "", ""},
 		{"duplicate-old-last", strings.Replace(validMarker, `"format_version":2`, `"format_version":2,"format_version":1`, 1), "DATA_HOME_MIGRATION_REQUIRED", ""},
 		{"extra", strings.Replace(validMarker, "}", `,"extra":null}`, 1), "INVALID_DATA_HOME", ""},
-		{"newer-before-extra", `{"application":"CareerHub","channel":"stable","format_version":3,"extra":0}`, "DATA_HOME_NEWER_THAN_APP", ""},
+		{"newer-before-extra", `{"application":"CareerHub","channel":"stable","format_version":4,"extra":0}`, "DATA_HOME_NEWER_THAN_APP", ""},
 		{"old-before-fields", `{"application":"CareerHub","channel":"stable","format_version":1}`, "DATA_HOME_MIGRATION_REQUIRED", ""},
 		{"unhashable-channel", strings.Replace(validMarker, `"stable"`, `[]`, 1), "DATA_HOME_INPUT_UNSUPPORTED", "unhashable_channel"},
 		{"bad-app-before-channel", `{"application":[],"channel":[],"format_version":2}`, "INVALID_DATA_HOME", ""},
@@ -53,7 +53,7 @@ func TestMarkerSourceTypesAndOrder(t *testing.T) {
 	for _, version := range []string{"2.0", "1e0", "null", `"2"`, "[]", "NaN", "Infinity", "-Infinity"} {
 		assertMarker(t, strings.Replace(validMarker, `"format_version":2`, `"format_version":`+version, 1), "INVALID_DATA_HOME", "")
 	}
-	for _, version := range []string{"3", strings.Repeat("9", 200), strings.Repeat("9", 4300)} {
+	for _, version := range []string{"4", strings.Repeat("9", 200), strings.Repeat("9", 4300)} {
 		assertMarker(t, strings.Replace(validMarker, `"format_version":2`, `"format_version":`+version, 1), "DATA_HOME_NEWER_THAN_APP", "")
 	}
 	assertMarker(t, strings.Replace(validMarker, `"format_version":2`, `"format_version":`+strings.Repeat("9", 4301), 1), "DATA_HOME_INPUT_UNSUPPORTED", "integer_digits")
@@ -184,7 +184,7 @@ func TestRecoveryClassificationPreservesAdmissionErrors(t *testing.T) {
 
 func TestAdmissionOrderNoJournalReads(t *testing.T) {
 	wrong := "dev"
-	ordered := []string{DocumentRecoveryPath, RestoreRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath}
+	ordered := []string{DocumentRecoveryPath, RestoreRecoveryPath, EncryptionRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath}
 	for _, sentinel := range append(append([]string{}, ordered...), "") {
 		r := &fakeReader{marker: []byte(validMarker), present: true, sentinel: sentinel}
 		info, e := inspect(r, &wrong)
@@ -283,7 +283,7 @@ func TestNativeReadOnlyAdmissionAndDirectorySentinels(t *testing.T) {
 	if e != nil || len(entries) != 1 {
 		t.Fatal("admission bootstrapped files")
 	}
-	for _, sentinel := range []string{DocumentRecoveryPath, RestoreRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath} {
+	for _, sentinel := range []string{DocumentRecoveryPath, RestoreRecoveryPath, EncryptionRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath} {
 		fixture, e := filepath.EvalSymlinks(t.TempDir())
 		if e != nil {
 			t.Fatal(e)

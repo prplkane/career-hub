@@ -3,6 +3,7 @@ package homebackup
 import (
 	"archive/zip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"strings"
@@ -18,6 +19,17 @@ const snapshotPrefix = ".career_hub_staging/backups/"
 // complete staged payload. Each source here remains pinned while copied.
 // A successful result is a verified archive, not an applied restore.
 func PublishSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot, destination string, input Manifest) (runtimepaths.StreamPublication, *Error) {
+	return publishSnapshot(ctx, root, snapshot, destination, input, nil)
+}
+
+// archiveSeal makes an encrypted Home's format 3 archive: section is vault.json
+// and vault authenticates it with manifest.mac.
+type archiveSeal struct {
+	vault   *Vault
+	section []byte
+}
+
+func publishSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot, destination string, input Manifest, seal *archiveSeal) (runtimepaths.StreamPublication, *Error) {
 	initial := runtimepaths.StreamPublication{Outcome: runtimepaths.FileNotPublished, CleanupConfirmed: true}
 	if ctx == nil || ctx.Err() != nil {
 		return initial, failure("BACKUP_CANCELED")
@@ -56,6 +68,9 @@ func PublishSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot, des
 	if problem != nil {
 		return initial, problem
 	}
+	if (seal != nil) != (manifest.FormatVersion == EncryptedFormatVersion) || (seal != nil && (seal.vault == nil || seal.vault.macKey == nil)) {
+		return initial, failure("BACKUP_MANIFEST_INVALID")
+	}
 	// Retain only parsed, private metadata; caller edits cannot change the later
 	// file selection/digest contract during producer and verifier callbacks.
 	raw, err = json.Marshal(manifest)
@@ -64,7 +79,7 @@ func PublishSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot, des
 	}
 	var producerProblem, verifyProblem *Error
 	produce := func(out io.Writer) error {
-		producerProblem = writeSnapshot(ctx, root, snapshot, manifest, raw, out)
+		producerProblem = writeSnapshot(ctx, root, snapshot, manifest, raw, seal, out)
 		if producerProblem != nil {
 			return producerProblem
 		}
@@ -74,6 +89,9 @@ func PublishSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot, des
 		archive, p := Inspect(ctx, source, size)
 		if p == nil {
 			p = archive.Verify(ctx)
+		}
+		if p == nil && seal != nil {
+			p = archive.Authenticate(seal.vault)
 		}
 		verifyProblem = p
 		if p != nil {
@@ -97,14 +115,21 @@ func PublishSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot, des
 	return result, nil
 }
 
-func writeSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot string, manifest Manifest, raw []byte, out io.Writer) *Error {
+func writeSnapshot(ctx context.Context, root *runtimepaths.Root, snapshot string, manifest Manifest, raw []byte, seal *archiveSeal, out io.Writer) *Error {
 	w := zip.NewWriter(out)
-	entry, err := w.Create(ManifestName)
-	if err != nil {
-		return failure("BACKUP_ARCHIVE_WRITE_FAILED")
+	metadata := [][2]string{{ManifestName, string(raw)}}
+	if seal != nil {
+		mac := hex.EncodeToString(backupMAC(seal.vault.macKey, raw, seal.section))
+		metadata = append(metadata, [2]string{VaultSectionName, string(seal.section)}, [2]string{MACName, mac})
 	}
-	if _, err = entry.Write(raw); err != nil {
-		return failure("BACKUP_ARCHIVE_WRITE_FAILED")
+	for _, item := range metadata {
+		entry, err := w.Create(item[0])
+		if err != nil {
+			return failure("BACKUP_ARCHIVE_WRITE_FAILED")
+		}
+		if _, err = io.WriteString(entry, item[1]); err != nil {
+			return failure("BACKUP_ARCHIVE_WRITE_FAILED")
+		}
 	}
 	buffer := make([]byte, 64<<10)
 	for _, file := range manifest.Files {

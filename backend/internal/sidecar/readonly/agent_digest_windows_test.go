@@ -91,7 +91,7 @@ func TestAgentDigestProcessHelper(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	_, err = readOwnedAssessment(w, ctx, func(data, resources *runtimepaths.Root) (bool, error) {
-		db, e := sql.Open("sqlite", filepath.Join(req.Start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
+		db, e := sql.Open("sqlite3", filepath.Join(req.Start.DataRoot, filepath.FromSlash(applicationDatabasePath)))
 		if e != nil {
 			t.Fatal(e)
 		}

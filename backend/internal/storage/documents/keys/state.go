@@ -19,6 +19,7 @@ const (
 	CodeUnavailable      = "DOCUMENT_KEY_UNAVAILABLE"
 	CodeKeyInvalid       = "DOCUMENT_KEY_INVALID"
 	CodeGenerationFailed = "DOCUMENT_KEY_GENERATION_FAILED"
+	CodeKeyConflict      = "DOCUMENT_KEY_CONFLICT"
 	CodeInvalidChannel   = "INVALID_CHANNEL"
 	// CodeBackendRequired is a pilot configuration error, not a Python domain error.
 	CodeBackendRequired = "DOCUMENT_KEY_BACKEND_REQUIRED"

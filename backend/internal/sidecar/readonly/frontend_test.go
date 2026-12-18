@@ -3,6 +3,7 @@ package readonly
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -28,7 +29,8 @@ func TestFrontendFixedReadRuntimeAndIdentity(t *testing.T) {
 	}
 	raw, e = w.RuntimeInfo(context.Background())
 	var info map[string]any
-	if e != nil || json.Unmarshal(raw, &info) != nil || info["data_root"] != start.DataRoot || info["storage_mode"] != "external_data_home" || info["data_profile"] != nil {
+	if e != nil || json.Unmarshal(raw, &info) != nil || info["data_root"] != start.DataRoot || info["storage_mode"] != "external_data_home" || info["data_profile"] != nil ||
+		info["data_home_encryption"] != "plain" || fmt.Sprint(info["data_home_format_version"]) != "2" {
 		t.Fatal("runtime identity")
 	}
 	if !reflect.DeepEqual(before, tree(t, base)) {

@@ -52,7 +52,7 @@ func TestResumeIntentStrictEnvelope(t *testing.T) {
 	}
 	for name, change := range map[string]func(*resumeIntent){
 		"version":       func(p *resumeIntent) { p.Version++ },
-		"home-format":   func(p *resumeIntent) { p.Home.FormatVersion++ },
+		"home-format":   func(p *resumeIntent) { p.Home.FormatVersion = 4 },
 		"home-id":       func(p *resumeIntent) { p.Home.DataHomeID = "dh_" + strings.Repeat("x", 32) },
 		"home-inactive": func(p *resumeIntent) { p.Home.Initialized = false },
 		"channel":       func(p *resumeIntent) { p.Home.Channel = "unrecognized" },

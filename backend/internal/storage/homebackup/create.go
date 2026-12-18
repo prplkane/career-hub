@@ -19,6 +19,7 @@ type CreateRequest struct {
 	ArchiveRelativePath   string // Optional managed backups/...zip path, not an absolute path.
 	IncludeRoots          []string
 	ConfirmWritersStopped bool
+	Vault                 *Vault // nil for a plain Home; the caller owns it
 }
 
 // CreationResult retains facts even when the accompanying error is non-nil.
@@ -53,14 +54,14 @@ type CreationResult struct {
 // is removed only after verified archive publication and successful closure of
 // preparation handles. Failed/unknown operations retain their staging evidence.
 func CreateOwned(ctx context.Context, request CreateRequest, backend keys.Backend) (CreationResult, *Error) {
-	return createOwned(ctx, request, backend, createOperations{newID: newBackupID, publish: PublishSnapshot})
+	return createOwned(ctx, request, backend, createOperations{newID: newBackupID, publish: publishSnapshot})
 }
 
 // Private deterministic fault seams; no caller-supplied product callbacks.
 type createOperations struct {
 	newID           func() (string, error)
 	afterValidation func()
-	publish         func(context.Context, *runtimepaths.Root, string, string, Manifest) (runtimepaths.StreamPublication, *Error)
+	publish         func(context.Context, *runtimepaths.Root, string, string, Manifest, *archiveSeal) (runtimepaths.StreamPublication, *Error)
 	cleanup         snapshotCleanupOperations
 }
 
@@ -122,6 +123,9 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 	if admissionProblem != nil {
 		return result, failure(admissionProblem.Code)
 	}
+	if p := request.Vault.matchHome(*home); p != nil {
+		return result, p
+	}
 	checkHome := func() *Error {
 		if ctx.Err() != nil {
 			return failure("BACKUP_CANCELED")
@@ -160,12 +164,26 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 	result.ArchiveRelativePath = destination
 	var cleanupPermit *snapshotCleanupPermit
 	var exported Manifest
-	prepared, p := withPreparedSnapshot(ctx, request.DataRoot, result.SnapshotRelativePath, nil, func(source *runtimepaths.Root, files []File, schema *int64) *Error {
+	// An encrypted Home's archive is format 3: vault.json carries the vault key
+	// state and the document keys wrapped under the vault, so the recovery key
+	// alone restores documents/ on another PC.
+	formatVersion := FormatVersion
+	var documentKeys map[string][]byte
+	if request.Vault != nil {
+		formatVersion = EncryptedFormatVersion
+		documentKeys = map[string][]byte{}
+		defer func() {
+			for _, key := range documentKeys {
+				clear(key)
+			}
+		}()
+	}
+	prepared, p := withPreparedSnapshot(ctx, request.DataRoot, result.SnapshotRelativePath, nil, request.Vault, func(source *runtimepaths.Root, files []File, schema *int64) *Error {
 		if p := checkHome(); p != nil {
 			return p
 		}
-		full := Manifest{FormatVersion, home.FormatVersion, home.DataHomeID, home.Channel, schema, files}
-		validation, p := ValidateSnapshot(ctx, request.DataRoot, result.SnapshotRelativePath, full, backend)
+		full := Manifest{formatVersion, home.FormatVersion, home.DataHomeID, home.Channel, schema, files}
+		validation, p := validateSnapshot(ctx, request.DataRoot, result.SnapshotRelativePath, full, backend, request.Vault, documentKeys, validatePayloadDatabase)
 		if p != nil {
 			return p
 		}
@@ -178,6 +196,18 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 		}
 		manifest := selectExport(full, selected)
 		exported = manifest
+		var seal *archiveSeal
+		if request.Vault != nil {
+			wrap := documentKeys
+			if !exportsDocuments(manifest) {
+				wrap = nil
+			}
+			section, p := encodeVaultSection(request.Vault, wrap)
+			if p != nil {
+				return p
+			}
+			seal = &archiveSeal{vault: request.Vault, section: section}
+		}
 		cleanupPermit, p = prepareSnapshotCleanup(ctx, source, request.Channel, result.SnapshotRelativePath, files)
 		if p != nil {
 			return p
@@ -188,7 +218,7 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 		}
 		// Assign before testing the error. Later cancellation, close/rollback or
 		// recovery detection must never reset a known/unknown publication outcome.
-		result.ArchivePublication, p = ops.publish(ctx, source, result.SnapshotRelativePath, destination, manifest)
+		result.ArchivePublication, p = ops.publish(ctx, source, result.SnapshotRelativePath, destination, manifest, seal)
 		if p != nil {
 			return p
 		}
@@ -228,7 +258,7 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 		}
 		return result, failure("BACKUP_CLEANUP_ARCHIVE_CHANGED")
 	}
-	if p := verified.Verify(ctx); p != nil || !reflect.DeepEqual(verified.Manifest(), exported) || archive.Check() != nil {
+	if p := verified.Verify(ctx); p != nil || verified.Authenticate(request.Vault) != nil || !reflect.DeepEqual(verified.Manifest(), exported) || archive.Check() != nil {
 		if ctx.Err() != nil {
 			return result, failure("BACKUP_CANCELED")
 		}
@@ -242,6 +272,16 @@ func createOwned(ctx context.Context, request CreateRequest, backend keys.Backen
 		return result, failure("BACKUP_CLEANUP_ARCHIVE_CHANGED")
 	}
 	return result, checkHome()
+}
+
+// exportsDocuments reports whether the archive carries any part of documents/.
+func exportsDocuments(manifest Manifest) bool {
+	for _, file := range manifest.Files {
+		if strings.HasPrefix(file.RelativePath, "documents/") {
+			return true
+		}
+	}
+	return false
 }
 
 func validArchiveDestination(value string) bool {

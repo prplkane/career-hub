@@ -80,7 +80,7 @@ existing users requires a separate release tag.
 Dependabot opens grouped dependency PRs here. Review and test each update
 on its own merits.
 Versions that repository checks pin exactly — Electron, Forge, the installer
-packages and `modernc.org/libc` — are upgraded by hand together
+packages and the SQLite driver (`github.com/ncruces/go-sqlite3`) — are upgraded by hand together
 with their qualification steps. Explain any new dependency in the PR.
 
 ## Security

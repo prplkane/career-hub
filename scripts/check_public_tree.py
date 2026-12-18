@@ -125,6 +125,25 @@ REVIEWED_BINARY_SHA256 = {
     "desktop/assets/career-hub.ico": (
         "cbaadda77d0ac0d37034507a2962d8608e9abeca274ed472f0405fc9c91e4b09"
     ),
+    # Installer animation in the app's Ink & paper style, drawn from the design
+    # tokens, the bundled IBM Plex fonts and favicon.svg.
+    # Copies of the bundled IBM Plex faces for the desktop startup page;
+    # desktop/tests/loading_style.test.js keeps them identical to the originals.
+    "desktop/ui/fonts/IBMPlexSans-Regular.woff2": (
+        "ba711a3085ff9f27440b6b9c4550cfc47c97bf36591d5da958b975bb3add8c1a"
+    ),
+    "desktop/ui/fonts/IBMPlexSans-SemiBold.woff2": (
+        "f78048030eab62e860efa39a0df79e2e5581bf122eb95b9bc42c0b8a4988d205"
+    ),
+    "desktop/ui/fonts/IBMPlexMono-Regular.woff2": (
+        "ba204497f16b6d334cee9d1e963a831b73e3a56e1d6300a8489d18df7214b350"
+    ),
+    "desktop/ui/fonts/IBMPlexMono-Bold.woff2": (
+        "ea576f38d05cc44cca48c45314984beb8cc1d2b886f58e1dce99f15dc344eb1d"
+    ),
+    "desktop/assets/installing.gif": (
+        "9bb0b7beb5f445d20e137f2e9cf648301364e3023ead47bc0092248e8693fb9f"
+    ),
     "extension/icons/icon-16.png": (
         "c81d7f9655c70259d6b728ab7b0548624cb026282f9587530f9199fda34a383a"
     ),
@@ -159,9 +178,6 @@ PATH_ALLOWED_EMAIL_ADDRESSES = {
     # Preserve upstream copyright notices without admitting these addresses in
     # arbitrary product data or documents.
     "backend/internal/materials/materialrender/assets/LICENSE.pkg-errors": frozenset({"dave" + "@cheney.net"}),
-    "backend/licenses/sqlite-pilot/go-humanize/LICENSE": frozenset({"dustin" + "@spy.net"}),
-    "backend/licenses/sqlite-pilot/go-isatty/LICENSE": frozenset({"mattn.jp" + "@gmail.com"}),
-    "backend/licenses/sqlite-pilot/modernc-memory/LICENSE-MMAP-GO": frozenset({"edsrzf" + "@gmail.com"}),
     # Provider positive/negative hostname cases are deliberately literal.
     "tests/fixtures/migration_email_sender_suggestion_cases.json": frozenset({
         "noreply" + "@alerts.jobs2web.com", "updates" + "@jobs2web.com.evil",

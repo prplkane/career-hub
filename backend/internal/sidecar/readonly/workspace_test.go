@@ -289,8 +289,12 @@ func TestInvalidResourcesAndHomesNeverBootstrapOrFallBack(t *testing.T) {
 			writeFixture(t, s.DataRoot, datahome.MarkerPath, `{"application":"CareerHub","format_version":1,"channel":"dev"}`)
 		}, "DATA_HOME_MIGRATION_REQUIRED"},
 		{"new_marker", func(t *testing.T, s *protocol.StartRecord) {
-			writeFixture(t, s.DataRoot, datahome.MarkerPath, `{"application":"CareerHub","format_version":3,"channel":"dev"}`)
+			writeFixture(t, s.DataRoot, datahome.MarkerPath, `{"application":"CareerHub","format_version":4,"channel":"dev"}`)
 		}, "DATA_HOME_NEWER_THAN_APP"},
+		{"locked_marker", func(t *testing.T, s *protocol.StartRecord) {
+			// An encrypted Home is refused until this process unlocks it.
+			writeFixture(t, s.DataRoot, datahome.MarkerPath, strings.Replace(marker("dev", fixtureID), `"format_version":2`, `"format_version":3`, 1))
+		}, "DATA_HOME_LOCKED"},
 		{"wrong_channel", func(t *testing.T, s *protocol.StartRecord) {
 			writeFixture(t, s.DataRoot, datahome.MarkerPath, marker("stable", fixtureID))
 		}, "DATA_HOME_CHANNEL_MISMATCH"},
@@ -330,6 +334,7 @@ func TestLaterIdentityChannelAndRecoveryChangesBlockReads(t *testing.T) {
 		{"invalid", datahome.MarkerPath, "invalid", "INVALID_DATA_HOME"},
 		{"document", datahome.DocumentRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED"},
 		{"restore", datahome.RestoreRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED"},
+		{"encryption", datahome.EncryptionRecoveryPath, "synthetic", "DATA_HOME_RECOVERY_REQUIRED"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base, start := fixture(t)
@@ -458,7 +463,7 @@ func TestUnavailableWorkspaceAndErrorAllowlist(t *testing.T) {
 			t.Fatal("uninitialized workspace returned data")
 		}
 	}
-	for _, code := range []string{"DATA_HOME_UNAVAILABLE", "INVALID_DATA_HOME", "DATA_HOME_NEWER_THAN_APP", "DATA_HOME_MIGRATION_REQUIRED", "DATA_HOME_RECOVERY_REQUIRED", "DATA_HOME_CHANNEL_MISMATCH", "DATA_HOME_INPUT_UNSUPPORTED"} {
+	for _, code := range []string{"DATA_HOME_UNAVAILABLE", "INVALID_DATA_HOME", "DATA_HOME_NEWER_THAN_APP", "DATA_HOME_LOCKED", "DATA_HOME_MIGRATION_REQUIRED", "DATA_HOME_RECOVERY_REQUIRED", "DATA_HOME_CHANNEL_MISMATCH", "DATA_HOME_INPUT_UNSUPPORTED"} {
 		requireCode(t, admissionError(&datahome.Error{Code: code, Unsupported: "private-invalid-label"}), code)
 	}
 	requireCode(t, admissionError(&datahome.Error{Code: "private-invalid-label"}), "DATA_HOME_UNAVAILABLE")

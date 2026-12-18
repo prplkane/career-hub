@@ -84,7 +84,11 @@ func TestArchiveDatabaseHelper(t *testing.T) {
 			}
 			if mode == "resume" || mode == "missing-resume" {
 				resume := testFile("applications/resumes/library/fixture.txt", "fictional resume")
-				_, err = db.Exec("CREATE TABLE resume_library(relative_path TEXT, sha256 TEXT, size_bytes INTEGER); INSERT INTO resume_library VALUES (?, ?, ?)", resume.RelativePath, resume.SHA256, resume.SizeBytes)
+				_, err = db.Exec("CREATE TABLE resume_library(relative_path TEXT, sha256 TEXT, size_bytes INTEGER)")
+				if err == nil {
+					// The driver refuses bound arguments with several statements in one call.
+					_, err = db.Exec("INSERT INTO resume_library VALUES (?, ?, ?)", resume.RelativePath, resume.SHA256, resume.SizeBytes)
+				}
 				if err != nil {
 					t.Fatal(err)
 				}

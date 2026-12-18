@@ -6,7 +6,7 @@ import (
 
 func TestEvidenceRecoveryBypassesOnlyItsOwnSentinel(t *testing.T) {
 	for _, skip := range []string{"", RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath} {
-		for _, pending := range []string{DocumentRecoveryPath, RestoreRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath} {
+		for _, pending := range []string{DocumentRecoveryPath, RestoreRecoveryPath, EncryptionRecoveryPath, RegistryRecoveryPath, EvidenceRecoveryPath, DiscoveryRecoveryPath, ResumeRecoveryPath, IntakeRecoveryPath, NewJobRecoveryPath, EmailCredentialRecoveryPath, ApprovalRecoveryPath} {
 			source := &fakeReader{marker: []byte(validMarker), present: true, sentinel: pending}
 			info, e := inspectSkippingRecovery(source, nil, skip)
 			if skip == pending {

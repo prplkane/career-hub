@@ -37,6 +37,27 @@
 // result stays committed when later verification or cleanup fails. File
 // Sync is not directory durability.
 //
+// Sealing. EnableSealing registers one Data Home per process for file
+// encryption at rest (package sealedfile). Every Root opened inside that Home
+// afterwards, including sub-roots, seals what CreateFile, CreateObjectFile and
+// ReplaceFile write and unseals what the read, window, listing and run-report
+// primitives return, so callers see plaintext, plaintext sizes and plaintext
+// limits. The plain set stays unsealed: the Home marker and vault key state
+// (read before unlocking), the agent connection file, canonical document
+// state, ledger and encrypted blobs, and SQLite databases with their journals (encrypted by
+// the database layer), and the encryption journal. Backup areas hold stored
+// bytes and are plain too: the restore journal, backup and restore staging
+// under .career_hub_staging, backups/restore-recovery, the document migration's
+// copies under backups/document-encryption-migration and every backups ZIP. SealedHomePath classifies a
+// Home-relative path the same way. SealingRequireSealed refuses plaintext in a
+// sealed path; SealingAcceptPlaintext reads it, for migrating a plain Home.
+// Disabling clears the key, and Roots still open then fail closed. Paths are
+// classified by where a file sits: a Home with a document migration or
+// recovery pending, which moves documents trees in and out of documents/, must
+// not be sealed. The backup primitives (OpenBackupRead, CreateBackupStream,
+// RemoveBackupFile and ListDirectoryEntries) move bytes as stored, sealed or
+// not.
+//
 // Ownership (Windows). ClaimForProcess takes an irreversible per-process
 // claim on one Data Home, keyed by volume serial and file index under the
 // Global\CareerHub.DataHomeOwner.v1. namespace and retained with no-delete

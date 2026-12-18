@@ -24,12 +24,12 @@ type snapshotPreparation struct {
 // independently if consume publishes an archive before subsequent cleanup fails.
 // A metadata rescan detects observed drift, not hostile same-user/ABA mutation.
 // Namespace and partial contents are retained on every outcome, never retried.
-func withPreparedSnapshot(ctx context.Context, dataRoot, snapshot string, selection []string, consume func(*runtimepaths.Root, []File, *int64) *Error) (result snapshotPreparation, problem *Error) {
-	return prepareSnapshotWith(ctx, dataRoot, snapshot, selection, consume, nil)
+func withPreparedSnapshot(ctx context.Context, dataRoot, snapshot string, selection []string, vault *Vault, consume func(*runtimepaths.Root, []File, *int64) *Error) (result snapshotPreparation, problem *Error) {
+	return prepareSnapshotWith(ctx, dataRoot, snapshot, selection, vault, consume, nil)
 }
 
 // afterCopy is a private deterministic drift seam, never a product callback.
-func prepareSnapshotWith(ctx context.Context, dataRoot, snapshot string, selection []string, consume func(*runtimepaths.Root, []File, *int64) *Error, afterCopy func()) (result snapshotPreparation, problem *Error) {
+func prepareSnapshotWith(ctx context.Context, dataRoot, snapshot string, selection []string, vault *Vault, consume func(*runtimepaths.Root, []File, *int64) *Error, afterCopy func()) (result snapshotPreparation, problem *Error) {
 	result.Namespace = runtimepaths.DirectoryNotCreated
 	result.LastFile = runtimepaths.StreamPublication{Outcome: runtimepaths.FileNotPublished, CleanupConfirmed: true}
 	if ctx == nil || ctx.Err() != nil {
@@ -67,7 +67,7 @@ func prepareSnapshotWith(ctx context.Context, dataRoot, snapshot string, selecti
 			problem = failure("BACKUP_SNAPSHOT_CLOSE_FAILED")
 		}
 	}()
-	problem = withDatabaseSnapshot(ctx, dataRoot, snapshot, func(source *runtimepaths.Root, database *databaseSnapshot) *Error {
+	problem = withDatabaseSnapshot(ctx, dataRoot, snapshot, vault, func(source *runtimepaths.Root, database *databaseSnapshot) *Error {
 		before, p := collectInventory(ctx, source, selected)
 		if p != nil {
 			return p

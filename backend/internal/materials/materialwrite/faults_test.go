@@ -3,7 +3,6 @@ package materialwrite
 import (
 	"bytes"
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -33,8 +32,7 @@ func checkWriterReservation(t *testing.T, root string, blocked bool) {
 	if !blocked {
 		t.Fatalf("reservation leaked after material cleanup: %v", e)
 	}
-	var coded interface{ Code() int }
-	if !errors.As(e, &coded) || (coded.Code()&255) != 5 {
+	if code, ok := sqlitestore.PrimaryCode(e); !ok || code != 5 {
 		t.Fatalf("not an actual SQLite busy refusal: %v", e)
 	}
 }

@@ -14,12 +14,14 @@ type RestoreRequest struct {
 	Channel               string
 	ArchiveRelativePath   string
 	ConfirmWritersStopped bool
+	Vault                 *Vault // nil for a plain Home; the caller owns it
 }
 
 type RecoverRequest struct {
 	DataRoot              string
 	Channel               string
 	ConfirmWritersStopped bool
+	Vault                 *Vault // nil for a plain Home; the caller owns it
 }
 
 type RestoreValidationPhase struct {
@@ -110,13 +112,13 @@ func restoreCheckpoint(ctx context.Context, ops restoreOperations, name string) 
 	return nil
 }
 
-func runRestoreValidation(ctx context.Context, dataRoot string, home datahome.Info, backend keys.Backend, ops restoreOperations, phase *RestoreValidationPhase) (restoreValidationResult, *Error) {
+func runRestoreValidation(ctx context.Context, dataRoot string, home datahome.Info, backend keys.Backend, vault *Vault, ops restoreOperations, phase *RestoreValidationPhase) (restoreValidationResult, *Error) {
 	id, err := ops.newID()
 	if err != nil || !lowerHex(id, 32) {
 		return restoreValidationResult{}, failure("BACKUP_ID_UNAVAILABLE")
 	}
 	phase.SnapshotRelativePath = snapshotPrefix + id
-	validated, p := validateRestoreCopy(ctx, dataRoot, phase.SnapshotRelativePath, home, backend)
+	validated, p := validateRestoreCopy(ctx, dataRoot, phase.SnapshotRelativePath, home, backend, vault)
 	phase.Preparation, phase.Summary = validated.Preparation, validated.Validation
 	phase.cleanup = validated.cleanup
 	if validated.cleanup != nil {
@@ -149,7 +151,10 @@ func restoreOwned(ctx context.Context, request RestoreRequest, backend keys.Back
 	if admission != nil {
 		return result, failure(admission.Code)
 	}
-	initial, p := runRestoreValidation(ctx, request.DataRoot, *home, backend, ops, &result.InitialValidation)
+	if p := request.Vault.matchHome(*home); p != nil {
+		return result, p
+	}
+	initial, p := runRestoreValidation(ctx, request.DataRoot, *home, backend, request.Vault, ops, &result.InitialValidation)
 	if p != nil {
 		return result, p
 	}
@@ -162,12 +167,12 @@ func restoreOwned(ctx context.Context, request RestoreRequest, backend keys.Back
 	}
 	result.RestoreID, result.StagingRelativePath = id, restorePrefix+id
 	var candidate Manifest
-	result.Extracted, p = withExtractedRestore(ctx, root, request.ArchiveRelativePath, result.StagingRelativePath, func(manifest Manifest) *Error {
+	result.Extracted, p = withExtractedRestore(ctx, root, request.ArchiveRelativePath, result.StagingRelativePath, request.Vault, func(manifest Manifest) *Error {
 		if manifest.DataHomeChannel != request.Channel {
 			return failure("BACKUP_CHANNEL_INVALID")
 		}
 		var p *Error
-		result.StagedValidation, p = validateSnapshot(ctx, request.DataRoot, result.StagingRelativePath, manifest, backend, func(source payloadSource, dataRoot string, expected *int64) (*int64, int, *Error) {
+		result.StagedValidation, p = validateSnapshot(ctx, request.DataRoot, result.StagingRelativePath, manifest, backend, request.Vault, nil, func(source payloadSource, dataRoot string, expected *int64) (*int64, int, *Error) {
 			if _, present := source.files[databasePath]; !present {
 				return validatePayloadDatabase(source, dataRoot, expected)
 			}
@@ -251,7 +256,10 @@ func restoreOwned(ctx context.Context, request RestoreRequest, backend keys.Back
 		return result, p
 	}
 	result.Finish, p = finishRestore(ctx, root, request.Channel, true, false, func(ctx context.Context, _ *runtimepaths.Root, home datahome.Info) *Error {
-		_, p := runRestoreValidation(ctx, request.DataRoot, home, backend, ops, &result.FinalValidation)
+		if p := request.Vault.matchHome(home); p != nil {
+			return p
+		}
+		_, p := runRestoreValidation(ctx, request.DataRoot, home, backend, request.Vault, ops, &result.FinalValidation)
 		return p
 	}, ops.finish)
 	if p == nil {
@@ -290,7 +298,10 @@ func recoverOwned(ctx context.Context, request RecoverRequest, backend keys.Back
 		return result, p
 	}
 	result.Finish, p = finishRestore(ctx, root, request.Channel, true, true, func(ctx context.Context, _ *runtimepaths.Root, home datahome.Info) *Error {
-		_, p := runRestoreValidation(ctx, request.DataRoot, home, backend, ops, &result.FinalValidation)
+		if p := request.Vault.matchHome(home); p != nil {
+			return p
+		}
+		_, p := runRestoreValidation(ctx, request.DataRoot, home, backend, request.Vault, ops, &result.FinalValidation)
 		return p
 	}, ops.finish)
 	if p == nil {

@@ -41,7 +41,7 @@ func captureRestoreOriginal(ctx context.Context, root *runtimepaths.Root, home d
 	if err != nil {
 		return manifest, nil, failure("BACKUP_HOME_UNAVAILABLE")
 	}
-	observed, markerProblem := datahome.ParseMarkerForDocumentMigration(raw)
+	observed, markerProblem := datahome.ParseMarker(raw)
 	if markerProblem != nil || observed == nil || *observed != home {
 		return manifest, nil, failure("BACKUP_RESTORE_HOME_CHANGED")
 	}
@@ -76,7 +76,7 @@ func captureRestoreOriginal(ctx context.Context, root *runtimepaths.Root, home d
 	if database != (schemaVersion != nil) || (companions && !database) {
 		return manifest, nil, failure("BACKUP_RESTORE_SCHEMA_MISMATCH")
 	}
-	manifest = Manifest{FormatVersion: FormatVersion, DataHomeFormatVersion: 2, DataHomeID: home.DataHomeID, DataHomeChannel: home.Channel, Files: []File{}}
+	manifest = Manifest{FormatVersion: archiveFormat(home.FormatVersion), DataHomeFormatVersion: home.FormatVersion, DataHomeID: home.DataHomeID, DataHomeChannel: home.Channel, Files: []File{}}
 	if schemaVersion != nil {
 		value := *schemaVersion
 		manifest.SQLiteSchemaVersion = &value

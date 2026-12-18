@@ -24,7 +24,7 @@ func executeRecoveryInspection(ctx context.Context, payload map[string]any, insp
 	if err != nil {
 		return nil, recoveryErrorCode(err), 4
 	}
-	if ctx.Err() != nil || (kind != datahome.RecoveryNewJob && kind != datahome.RecoveryEmailCredential && kind != datahome.RecoveryRestore) {
+	if ctx.Err() != nil || (kind != datahome.RecoveryNewJob && kind != datahome.RecoveryEmailCredential && kind != datahome.RecoveryRestore && kind != datahome.RecoveryEncryption) {
 		return nil, "SIDECAR_MAINTENANCE_FAILED", 4
 	}
 	return map[string]any{"event": "data_home_recovery_inspected", "protocol_version": protocol.Version, "recovery_kind": string(kind)}, "", 0

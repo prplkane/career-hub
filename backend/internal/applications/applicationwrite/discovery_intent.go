@@ -79,7 +79,7 @@ func validWitness(w discovery.RowWitness, id string) bool {
 	return w.DiscoveryID == id && ((w.Present && validDigest(w.SHA256)) || (!w.Present && w.SHA256 == ""))
 }
 func validDiscoveryIntent(p discoveryIntent) bool {
-	if p.Version != 1 || p.Home.FormatVersion != 2 || !p.Home.Initialized || len(p.Home.DataHomeID) != 35 || !strings.HasPrefix(p.Home.DataHomeID, "dh_") {
+	if p.Version != 1 || !datahome.KnownFormat(p.Home.FormatVersion) || !p.Home.Initialized || len(p.Home.DataHomeID) != 35 || !strings.HasPrefix(p.Home.DataHomeID, "dh_") {
 		return false
 	}
 	if p.Home.Channel != "dev" && p.Home.Channel != "stable" {

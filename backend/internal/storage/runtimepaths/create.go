@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"careerhub.local/backend/internal/storage/sealedfile"
 	"careerhub.local/backend/internal/textcompat"
 )
 
@@ -235,6 +236,9 @@ func (r *Root) listEntries(regularFilesOnly bool) (entriesOut []FileMetadata, pr
 					return nil, failure("PATH_CHANGED")
 				}
 				metadata.Size, metadata.Modified = after.Size(), after.ModTime()
+				if seal := r.sealFor(entry.Name()); seal != nil {
+					metadata.Size = seal.plaintextSize(r.base, entry.Name(), after.Size())
+				}
 			}
 			seen[key] = true
 			entriesOut = append(entriesOut, metadata)
@@ -301,6 +305,15 @@ func (r *Root) createFileWithLimit(relative string, content []byte, limit int64,
 	}
 	if limit != MaxReadBytes && limit != MaxObjectReadBytes || int64(len(content)) > limit {
 		return false, failure("WRITE_LIMIT_INVALID")
+	}
+	// The limit applies to the plaintext; a sealed file is published with the
+	// constant sealing overhead on top.
+	if seal := r.sealFor(relative); seal != nil {
+		sealed, e := seal.sealBytes(content)
+		if e != nil {
+			return false, e
+		}
+		content, limit = sealed, limit+int64(sealedfile.Overhead)
 	}
 	p, e := r.creationTarget(relative)
 	if p != nil {

@@ -78,6 +78,14 @@ func (r *Root) listDirectoryMetadata(relative string, regularFilesOnly bool) (en
 	bindings := appendBindings(r.bindings, checked.bindings)
 	bindings = append(bindings, binding{checked.parent, checked.name, held})
 	nested := &Root{base: child, bindings: bindings}
+	if r.seal != nil {
+		parts, e := relativeComponents(relative)
+		if e != nil {
+			return nil, false, e
+		}
+		nested.seal = r.seal
+		nested.sealPrefix = append(append([]string{}, r.sealPrefix...), parts...)
+	}
 	entries, e = nested.listEntries(regularFilesOnly)
 	if e != nil {
 		return nil, false, e

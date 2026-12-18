@@ -28,6 +28,9 @@ private folder that only your Windows account can read.
   unsupported claims, and export DOCX, PDF or plain text.
 - **Application tracking.** A ledger records each application's status,
   materials and history, with explicit backup and restore.
+- **Data Home encryption.** Windows-account unlock, a printable recovery key
+  and portable encrypted backups protect stored career records. See the
+  [encryption and recovery guide](docs/guides/data_home_encryption.md).
 - **Demand and gaps.** Across saved jobs, see which skills are asked for most
   and how well your evidence covers them.
 - **Email job alerts.** A dedicated Gmail connection brings job-alert emails
@@ -62,7 +65,7 @@ Windows 10 or later (x64) is required. Each release lists SHA-256 checksums in
 | --- | --- | --- |
 | Desktop host | Electron 44 | Starts and supervises the backend, loads only its loopback origin, installs updates |
 | Backend | Go 1.27 | Local HTTP API on `127.0.0.1`, domain logic, document rendering |
-| Storage | YAML, Markdown, SQLite ([modernc.org/sqlite](https://modernc.org/sqlite), pure Go) | Human-readable records plus SQLite for high-churn data |
+| Storage | YAML, Markdown, SQLite ([ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3), no cgo) | Human-readable records plus SQLite for high-churn data |
 | Secrets | Windows DPAPI and Credential Manager | Protects connector credentials and sensitive documents at rest |
 | UI | HTML, CSS, JavaScript ES modules | No framework and no build step |
 | Browser extension | Manifest V3 | Job and form capture through a paired, revocable credential |

@@ -111,7 +111,7 @@ func intakeSlug(stem string) string {
 }
 
 func validIntakeHome(h datahome.Info) bool {
-	if h.FormatVersion != 2 || !h.Initialized || (h.Channel != "dev" && h.Channel != "stable") ||
+	if !datahome.KnownFormat(h.FormatVersion) || !h.Initialized || (h.Channel != "dev" && h.Channel != "stable") ||
 		len(h.DataHomeID) != 35 || !strings.HasPrefix(h.DataHomeID, "dh_") {
 		return false
 	}
