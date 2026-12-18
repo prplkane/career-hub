@@ -5,11 +5,11 @@ go 1.27.5
 require (
 	github.com/emersion/go-imap/v2 v2.0.0-beta.8
 	github.com/ledongthuc/pdf v0.0.0-20260907135840-6c8c28e0e8a0
-	github.com/signintech/gopdf v0.38.3
+	github.com/signintech/gopdf v0.39.0
 	go.yaml.in/yaml/v4 v4.0.0-rc.6
-	golang.org/x/net v0.64.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.60.1
 )
 
