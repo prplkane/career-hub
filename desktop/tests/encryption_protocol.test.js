@@ -83,6 +83,7 @@ test("encryption results are read only when every fact is in contract", () => {
   rejects(records.migrated(), "data_home_encryption_recovered");
   for (const bad of [
     records.prepared({ extra: true }), records.prepared({ key_id: "vk_short" }),
+    records.prepared({ key_id: [KEY_ID] }), records.prepared({ recovery_key: [RECOVERY_KEY] }),
     records.prepared({ recovery_key: RECOVERY_KEY.toLowerCase() }), records.prepared({ recovery_key: RECOVERY_KEY.replace("K", "I") }),
     records.prepared({ recovery_key: RECOVERY_KEY.replaceAll("-", " ") }), records.migrated({ remainder_count: -1 }),
     records.migrated({ remainder_count: 1.5 }), records.recovered({ protocol_version: 2 }),
@@ -91,11 +92,13 @@ test("encryption results are read only when every fact is in contract", () => {
     records.listed({ remainders: [item({ path: "jobs/secret.json" })] }), records.listed({ remainders: [item({ path: "backups/../jobs" })] }),
     records.listed({ remainders: [item({ path: "backups\\a.zip" })] }), records.listed({ remainders: [item({ path: `backups/${"a".repeat(600)}` })] }),
     records.listed({ remainders: [item({ kind: "secret" })] }), records.listed({ remainders: [item({ fingerprint: "B".repeat(64) })] }),
+    records.listed({ remainders: [item({ fingerprint: [FINGERPRINT] })] }),
     records.listed({ remainders: [item({ older_log_lines: "no" })] }), records.listed({ remainders: [{ ...item(), note: "x" }] }),
     records.removed({ remainder_count: null }), records.removed({ error_code: "FAILED" }),
     records.removed({ error_code: "private text", remainder_count: null }),
     records.removed({ outcomes: [{ fingerprint: FINGERPRINT, result: "removed" }, { fingerprint: FINGERPRINT, result: "removed" }] }),
     records.removed({ outcomes: [{ fingerprint: FINGERPRINT, result: "deleted ok" }] }),
+    records.removed({ outcomes: [{ fingerprint: [FINGERPRINT], result: "removed" }] }),
     records.removed({ outcomes: Array.from({ length: 65 }, (_, i) => ({ fingerprint: i.toString(16).padStart(64, "0"), result: "removed" })) }),
   ]) rejects(bad);
 });
@@ -110,6 +113,7 @@ test("encryption command fields are only the ones each command takes", () => {
   assert.deepEqual(encryptionRequestFields(remove.command, { remove: [FINGERPRINT] }), { remove: [FINGERPRINT] });
   for (const [command, fields] of [
     [prepare.command, { offset: 0 }], [migrate.command, {}], [migrate.command, { recovery_key_saved_for: "vk_x" }],
+    [migrate.command, { recovery_key_saved_for: [KEY_ID] }],
     [recover.command, { confirm_drop_older_log_lines: false }], [recover.command, { offset: 0 }],
     [remainders.command, { offset: -1 }], [remainders.command, { offset: "1" }], [remove.command, { remove: [] }],
     [remove.command, { remove: [FINGERPRINT, FINGERPRINT] }], [remove.command, { remove: ["../x"] }],

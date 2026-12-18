@@ -28,6 +28,9 @@ private folder that only your Windows account can read.
   unsupported claims, and export DOCX, PDF or plain text.
 - **Application tracking.** A ledger records each application's status,
   materials and history, with explicit backup and restore.
+- **Data Home encryption.** Windows-account unlock, a printable recovery key
+  and portable encrypted backups protect stored career records. See the
+  [encryption and recovery guide](docs/guides/data_home_encryption.md).
 - **Demand and gaps.** Across saved jobs, see which skills are asked for most
   and how well your evidence covers them.
 - **Email job alerts.** A dedicated Gmail connection brings job-alert emails

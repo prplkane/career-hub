@@ -22,12 +22,11 @@
 // The key state is a small non-secret file: canonical compact JSON with
 // sorted fields and one final LF, at most 4,096 bytes. It holds the version,
 // data_home_id, key_id, a key check value and a slots list whose entries are
-// tagged by kind. The check value is HMAC-SHA256 over both ids under a
-// dedicated subkey; Unlock and Recover refuse a key that does not match it, so
-// a wrong key is never used to read or write anything.
-// Version 1 requires exactly one recovery slot. A file with another version
-// or slot kind is reported as unsupported, not invalid, so a later version
-// can add a passphrase slot and an older build refuses it clearly.
+// tagged by kind. Version 2 uses HMAC-SHA256 over both ids and the recovery
+// slot under a dedicated subkey; Unlock and Recover refuse a key or state
+// that does not match it. The legacy version 1 binds only the ids and remains
+// readable to preserve existing Homes and recovery keys. Both versions require
+// exactly one recovery slot. Unknown versions and slot kinds are unsupported.
 //
 // Create draws, in order: a 16-byte key id, the 32-byte vault key, the 20-byte
 // recovery secret, a 16-byte salt and a 12-byte nonce. It passes the state

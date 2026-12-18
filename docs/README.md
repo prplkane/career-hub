@@ -9,6 +9,7 @@ coding agents that work with it through `career-hub-agent`. Start with
 | --- | --- |
 | [Local development](guides/local_development.md) | Setting up a development machine, running the app and the checks |
 | [Private data](guides/private_data.md) | Where personal data lives, what is never committed, repairing Data Home permissions |
+| [Data Home encryption and recovery](guides/data_home_encryption.md) | Enabling encryption, portable backups, recovery and protection limits |
 | [Agent workflows](guides/agent_workflows.md) | The `career-hub-agent` commands, their boundaries and the repo skills |
 | [Application session prompt](guides/application_session_prompt.md) | The prompt and execution contract for an agent-assisted application |
 | [Application materials](guides/application_materials.md) | Tailored resume and cover-letter editing, storage and export |

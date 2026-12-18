@@ -46,8 +46,8 @@ type Remainder struct {
 	Kind  string
 	Files int
 	Bytes int64 // stored bytes
-	// Fingerprint names exactly the files the owner was shown, by path and
-	// size. RemoveRemainders deletes a remainder only while it still matches.
+	// Fingerprint names exactly the files the owner was shown, by path,
+	// size and stored digest. Deletion requires the same bytes.
 	Fingerprint string
 	// OlderLogLines marks a plain archive whose intake log is longer than an
 	// encrypted Home keeps: it may hold the only copy of the older lines.
@@ -151,7 +151,8 @@ func RemoveRemainders(ctx context.Context, request RemoveRequest, vault *homebac
 					code = "REMAINDER_REMOVE_FAILED"
 				}
 			default:
-				if removeStored(ctx, root, item.Path) != nil {
+				group := files[item.Path]
+				if len(group) != 1 || removeConfirmed(ctx, root, group[0]) != nil {
 					code = "REMAINDER_REMOVE_FAILED"
 				}
 			}
@@ -227,9 +228,10 @@ func listRemainders(ctx context.Context, root *runtimepaths.Root, vault *homebac
 		if ctx.Err() != nil {
 			return Listing{}, nil, failure("ENCRYPTION_CANCELED")
 		}
-		remainder := describe(item, kinds[item], files)
+		kind := kinds[item]
+		olderLog := false
 		keep := true
-		switch remainder.Kind {
+		switch kind {
 		case RemainderArchive:
 			facts, p := inspectArchive(ctx, root, item, vault, false)
 			if p != nil {
@@ -237,7 +239,7 @@ func listRemainders(ctx context.Context, root *runtimepaths.Root, vault *homebac
 			}
 			switch {
 			case !facts.readable, facts.encrypted && !facts.ours:
-				remainder.Kind = RemainderUnrecognisedArchive
+				kind = RemainderUnrecognisedArchive
 			case facts.encrypted:
 				keep = false
 				if homeRoots == nil {
@@ -249,7 +251,7 @@ func listRemainders(ctx context.Context, root *runtimepaths.Root, vault *homebac
 					listing.EncryptedBackups = append(listing.EncryptedBackups, item)
 				}
 			default:
-				remainder.OlderLogLines = facts.olderLog
+				olderLog = facts.olderLog
 			}
 		case RemainderRestoreCopy:
 			encrypted, p := restoredUnderEncryption(ctx, root, item, files)
@@ -265,6 +267,19 @@ func listRemainders(ctx context.Context, root *runtimepaths.Root, vault *homebac
 			keep = plain
 		}
 		if keep {
+			for i := range files {
+				size, digest, p := digestStored(ctx, root, files[i].path)
+				if p != nil && p.Code == "ENCRYPTION_CANCELED" {
+					return Listing{}, nil, p
+				}
+				// Keep unreadable or changed copies visible, without granting
+				// authority to delete bytes we could not verify.
+				if p == nil && size == files[i].size {
+					files[i].digest = digest
+				}
+			}
+			remainder := describe(item, kind, files)
+			remainder.OlderLogLines = olderLog
 			listing.Remainders = append(listing.Remainders, remainder)
 		}
 	}
@@ -312,7 +327,7 @@ func describe(item, kind string, files []homeFile) Remainder {
 	out := Remainder{Path: item, Kind: kind, Files: len(files)}
 	for _, file := range files {
 		out.Bytes += file.size
-		lines = append(lines, file.path+"\x00"+strconv.FormatInt(file.size, 10)+"\n")
+		lines = append(lines, file.path+"\x00"+strconv.FormatInt(file.size, 10)+"\x00"+file.digest+"\n")
 	}
 	slices.Sort(lines)
 	digest := sha256.New()
@@ -485,6 +500,15 @@ func stagingHoldsPlaintext(ctx context.Context, root *runtimepaths.Root, folder 
 			if bytes.Equal(head, []byte(plainHeader)) {
 				return true, nil
 			}
+		default:
+			for _, suffix := range []string{"-wal", "-journal", "-shm"} {
+				if strings.HasSuffix(strings.ToLower(mirrored), ".sqlite3"+suffix) {
+					database := file.path[:len(file.path)-len(suffix)]
+					if !slices.ContainsFunc(files, func(f homeFile) bool { return strings.EqualFold(f.path, database) }) {
+						return true, nil
+					}
+				}
+			}
 		}
 	}
 	return false, nil
@@ -502,9 +526,9 @@ func canceledOnly(p *Error) *Error {
 // removeFolder deletes a folder remainder: every file, which must be one the
 // owner was shown, then every folder below it, deepest first.
 func removeFolder(ctx context.Context, root *runtimepaths.Root, folder string, files []homeFile) *Error {
-	shown := map[string]bool{}
+	shown := map[string]homeFile{}
 	for _, file := range files {
-		shown[file.path] = true
+		shown[file.path] = file
 	}
 	var remove func(string) *Error
 	remove = func(relative string) *Error {
@@ -520,10 +544,11 @@ func removeFolder(ctx context.Context, root *runtimepaths.Root, folder string, f
 				}
 				continue
 			}
-			if !shown[name] {
+			file, ok := shown[name]
+			if !ok {
 				return failure("ENCRYPTION_CLEANUP_FAILED")
 			}
-			if p := removeStored(ctx, root, name); p != nil {
+			if p := removeConfirmed(ctx, root, file); p != nil {
 				return p
 			}
 		}
@@ -534,4 +559,15 @@ func removeFolder(ctx context.Context, root *runtimepaths.Root, folder string, f
 		return nil
 	}
 	return remove(folder)
+}
+
+func removeConfirmed(ctx context.Context, root *runtimepaths.Root, file homeFile) *Error {
+	if file.digest == "" {
+		return failure("ENCRYPTION_CLEANUP_FAILED")
+	}
+	outcome, e := root.RemoveBackupFile(ctx, file.path, file.size, file.digest)
+	if e != nil || outcome != runtimepaths.BackupRemoved {
+		return failure("ENCRYPTION_CLEANUP_FAILED")
+	}
+	return nil
 }

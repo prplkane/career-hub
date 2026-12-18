@@ -31,7 +31,8 @@
         <progress id="backup-progress" aria-label="Creating and verifying the backup" hidden></progress>
         <p id="backup-detail" class="message"></p>
         <code id="backup-path" hidden></code>
-        <p class="message">Interrupted operations may leave temporary copies in your Data Home. Encrypted documents still require existing local keys; the ZIP alone is not a portable recovery kit.</p>
+        <p class="message">Interrupted operations may leave temporary copies in your Data Home. An encrypted workspace’s verified ZIP can be restored with the recovery key. A plain workspace’s saved documents still require its existing local keys.</p>
+        <p class="message">Keep a copy of the verified encrypted ZIP outside this PC and store the recovery key separately.</p>
         <button id="backup-return" type="button" hidden>Return to Career Hub</button>
       </section>
       <section id="encryption-panel" aria-labelledby="encryption-heading" hidden>
@@ -39,9 +40,9 @@
         <progress id="encryption-progress" aria-label="Encrypting the workspace" hidden></progress>
         <p id="encryption-detail" class="message"></p>
         <div id="encryption-key-panel" hidden>
-          <p class="message">Your recovery key. It opens this workspace if this PC or its Windows account is lost, or on a new PC. Career Hub shows it only once and never stores it.</p>
+          <p class="message">Your recovery key unlocks an encrypted backup on a new PC. Career Hub shows it only once. If you lose both your Windows account key and this recovery key, your encrypted data is unrecoverable.</p>
           <code id="encryption-key" aria-label="Recovery key, nine groups of four characters"></code>
-          <p class="message">Write it on paper or save it in a password manager, somewhere outside this PC.</p>
+          <p class="message">Write it on paper or save it in a password manager outside this PC. After encryption, create a verified encrypted backup and keep a separate copy outside this PC.</p>
           <label id="encryption-key-confirmation">
             <input id="encryption-key-saved" type="checkbox">
             <span>I saved my recovery key somewhere safe, outside this PC.</span>

@@ -75,7 +75,7 @@ function remainderPath(value) {
 
 function remainder(value) {
   if (!exact(value, REMAINDER_FIELDS) || !remainderPath(value.path) || !REMAINDER_KINDS.has(value.kind) ||
-      !FINGERPRINT_PATTERN.test(value.fingerprint) || !count(value.files) || !count(value.bytes) ||
+      typeof value.fingerprint !== "string" || !FINGERPRINT_PATTERN.test(value.fingerprint) || !count(value.files) || !count(value.bytes) ||
       typeof value.older_log_lines !== "boolean") {
     return null;
   }
@@ -89,7 +89,8 @@ function remainder(value) {
 function encryptionResult(payload) {
   switch (payload.event) {
     case "data_home_encryption_prepared":
-      if (!KEY_ID_PATTERN.test(payload.key_id) || !RECOVERY_KEY_PATTERN.test(payload.recovery_key)) return null;
+      if (typeof payload.key_id !== "string" || typeof payload.recovery_key !== "string" ||
+          !KEY_ID_PATTERN.test(payload.key_id) || !RECOVERY_KEY_PATTERN.test(payload.recovery_key)) return null;
       // The recovery key is shown to the owner once; it is never stored,
       // logged or placed in an error.
       return Object.freeze({ keyId: payload.key_id, recoveryKey: payload.recovery_key });
@@ -117,7 +118,7 @@ function encryptionResult(payload) {
         return null;
       }
       const outcomes = payload.outcomes.map((outcome) => exact(outcome, ["fingerprint", "result"]) &&
-        FINGERPRINT_PATTERN.test(outcome.fingerprint) && typeof outcome.result === "string" &&
+        typeof outcome.fingerprint === "string" && FINGERPRINT_PATTERN.test(outcome.fingerprint) && typeof outcome.result === "string" &&
         (outcome.result === "removed" || CODE_PATTERN.test(outcome.result))
         ? Object.freeze({ fingerprint: outcome.fingerprint, result: outcome.result }) : null);
       if (outcomes.includes(null) || new Set(outcomes.map((outcome) => outcome.fingerprint)).size !== outcomes.length) return null;
@@ -140,7 +141,7 @@ function encryptionRequestFields(command, fields = {}) {
     case ENCRYPTION_COMMANDS.prepare.command:
       return keys.length === 0 ? {} : null;
     case ENCRYPTION_COMMANDS.migrate.command:
-      return keys.length === 1 && KEY_ID_PATTERN.test(fields.recovery_key_saved_for)
+      return keys.length === 1 && typeof fields.recovery_key_saved_for === "string" && KEY_ID_PATTERN.test(fields.recovery_key_saved_for)
         ? { recovery_key_saved_for: fields.recovery_key_saved_for } : null;
     case ENCRYPTION_COMMANDS.recover.command:
       if (keys.length === 0) return {};

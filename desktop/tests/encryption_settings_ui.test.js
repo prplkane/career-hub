@@ -64,6 +64,7 @@ test("an encrypted workspace says so and offers only the review of plain copies"
   assert.equal(h.start.hidden, true);
   assert.equal(h.review.hidden, false);
   assert.match(h.summary.textContent, /is encrypted at rest/);
+  assert.match(h.summary.textContent, /recovery key and an encrypted backup/);
   assert.equal(h.review.disabled, true, "needs the writers-stopped confirmation");
   h.confirm.checked = true;
   h.confirm.listeners.change();
@@ -84,10 +85,10 @@ test("unknown facts or an unavailable host hide the section", async t => {
   }
 });
 
-test("a cancelled attempt reads as nothing changed; a failed one shows its code", async t => {
+test("a cancelled attempt reports unchanged career data and a failed one shows its code", async t => {
   const h = await harness(t, { encryption: "plain" });
   h.publish(hostState({ revision: 2, phase: "error", errorCode: "DESKTOP_ENCRYPTION_CANCELLED" }));
-  assert.match(h.status.textContent, /nothing changed/);
+  assert.match(h.status.textContent, /career data is unchanged/);
   assert.equal(h.errorCode.hidden, true);
   h.publish(hostState({ revision: 3, phase: "error", errorCode: "ENCRYPTION_FILE_UNSEALED" }));
   assert.equal(h.errorCode.textContent, "ENCRYPTION_FILE_UNSEALED");

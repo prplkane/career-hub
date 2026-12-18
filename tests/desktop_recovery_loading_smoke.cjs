@@ -94,6 +94,12 @@ async function main() {
       await legacyPage.locator("#startup-message").textContent(),
       "Career Hub’s local service did not start. Your data was not removed or reset.",
     );
+    const lockedTarget = new URL(legacyTarget);
+    lockedTarget.searchParams.set("error_code", "DATA_HOME_LOCKED");
+    await legacyPage.goto(lockedTarget.toString(), { waitUntil: "load" });
+    await legacyPage.getByText(/Keep the folder and backups intact/).waitFor();
+    assert.match(await legacyPage.locator("#startup-message").textContent(), /encrypted backup and its recovery key/);
+    assert.equal(await legacyPage.locator("#retry-startup").isVisible(), true);
     await context.close();
   } finally {
     await browser.close();

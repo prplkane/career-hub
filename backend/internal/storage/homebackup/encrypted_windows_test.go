@@ -52,7 +52,7 @@ func runEncryptedHomeHelper(t *testing.T, dir, mode string) {
 }
 
 func TestEncryptedHomeBackupNative(t *testing.T) {
-	for _, mode := range []string{"roundtrip", "not-sealed", "seal-invalid", "partial"} {
+	for _, mode := range []string{"roundtrip", "roundtrip-large", "not-sealed", "foreign-database", "seal-invalid", "partial"} {
 		t.Run(mode, func(t *testing.T) { runEncryptedHomeHelper(t, t.TempDir(), mode) })
 	}
 	// A maintenance process that never unlocked the Home is refused before it
@@ -208,7 +208,7 @@ func TestEncryptedHomeHelper(t *testing.T) {
 	case "roundtrip-unsealed":
 		wantProblem(t, p, "DATA_HOME_LOCKED")
 		return
-	case "not-sealed":
+	case "not-sealed", "foreign-database":
 		wantProblem(t, p, "BACKUP_PAYLOAD_NOT_SEALED")
 		return
 	case "seal-invalid":
@@ -306,6 +306,12 @@ func TestEncryptedHomeHelper(t *testing.T) {
 	if got := unsealed("resume_versions/a.txt"); got != "synthetic resume" {
 		t.Fatalf("restored file %q", got)
 	}
+	if mode == "roundtrip-large" {
+		want := strings.Repeat("synthetic library resume", runtimepaths.MaxBackupReadChunk/len("synthetic library resume")+1)
+		if got := unsealed(encryptedLibraryFile); got != want {
+			t.Fatalf("restored large resume has %d bytes, want %d", len(got), len(want))
+		}
+	}
 	if got := unsealed(result.RecoveryRelativePath + "/jobs/a.txt"); got != "changed live" {
 		t.Fatalf("retained original %q", got)
 	}
@@ -376,7 +382,13 @@ func seedEncryptedHome(t *testing.T, ctx context.Context, dir, mode string, root
 	}
 	write(datahome.MarkerPath, marker)
 	write(runtimepaths.VaultKeyStateFile, vault.keyState)
-	for name, content := range map[string]string{"jobs/a.txt": "synthetic job", "resume_versions/a.txt": "synthetic resume", encryptedLibraryFile: "synthetic library resume"} {
+	library := "synthetic library resume"
+	document := "synthetic encrypted document"
+	if mode == "roundtrip-large" {
+		library = strings.Repeat(library, runtimepaths.MaxBackupReadChunk/len(library)+1)
+		document = strings.Repeat(document, runtimepaths.MaxBackupReadChunk/len(document)+1)
+	}
+	for name, content := range map[string]string{"jobs/a.txt": "synthetic job", "resume_versions/a.txt": "synthetic resume", encryptedLibraryFile: library} {
 		if _, e := root.EnsureDirectory(filepath.ToSlash(filepath.Dir(name))); e != nil {
 			t.Fatal(e)
 		}
@@ -384,7 +396,7 @@ func seedEncryptedHome(t *testing.T, ctx context.Context, dir, mode string, root
 			t.Fatal(name, e)
 		}
 	}
-	writeRestoreValidationDocument(t, write)
+	writeRestoreValidationDocumentContent(t, write, []byte(document))
 	write(databasePath, nil)
 	db, err := sqlitestore.OpenReadWriteExistingEncrypted(ctx, filepath.Join(dir, filepath.FromSlash(databasePath)), vault.databaseKey())
 	if err != nil {
@@ -397,8 +409,10 @@ func seedEncryptedHome(t *testing.T, ctx context.Context, dir, mode string, root
 	}
 	if _, err = db.ExecContext(ctx, "PRAGMA journal_mode="+journal+"; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=1; CREATE TABLE fixture(value TEXT); INSERT INTO fixture VALUES ('committed encrypted value'); "+
 		// The library records the plaintext size and digest of a sealed file.
-		"CREATE TABLE resume_library(relative_path TEXT, sha256 TEXT, size_bytes INTEGER); "+
-		"INSERT INTO resume_library VALUES ('"+encryptedLibraryFile+"', '"+testFile("", "synthetic library resume").SHA256+"', 24)"); err != nil {
+		"CREATE TABLE resume_library(relative_path TEXT, sha256 TEXT, size_bytes INTEGER);"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, "INSERT INTO resume_library VALUES (?, ?, ?)", encryptedLibraryFile, testFile("", library).SHA256, len(library)); err != nil {
 		t.Fatal(err)
 	}
 	if mode == "seed-wal" {
@@ -412,6 +426,9 @@ func seedEncryptedHome(t *testing.T, ctx context.Context, dir, mode string, root
 	}
 	if mode == "not-sealed" {
 		write("jobs/plain.txt", []byte("written around the sealing layer"))
+	}
+	if mode == "foreign-database" {
+		write("jobs/private.sqlite3", []byte("unmanaged plaintext database"))
 	}
 	if mode == "seal-invalid" {
 		foreign, err := sealedfile.Seal([]byte("sealed under another key"), bytes.Repeat([]byte{0x55}, sealedfile.KeyBytes), vault.context)

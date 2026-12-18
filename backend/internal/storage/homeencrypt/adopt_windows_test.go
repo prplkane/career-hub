@@ -111,6 +111,20 @@ func TestAdoptedHomeNeedsTheDocumentKeys(t *testing.T) {
 	runAdoptHelper(t, second, "restore-without-import", "CH_ADOPT_WANT=BACKUP_DOCUMENT_KEY_UNAVAILABLE")
 }
 
+func TestAdoptAfterAbandonedPreparation(t *testing.T) {
+	_, archive, key := movedBackup(t)
+	second := freshPC(t, archive, "stable")
+	runAdoptHelper(t, second, "prepare-unused")
+	before := snapshotPC(t, second)
+	runAdoptHelper(t, second, "refuse-stable", "CH_ADOPT_KEY=AAAA", "CH_ADOPT_WANT=ENCRYPTION_RECOVERY_KEY_MALFORMED")
+	if after := snapshotPC(t, second); !maps.Equal(before, after) {
+		t.Fatal("refused recovery changed the prepared Home")
+	}
+	runAdoptHelper(t, second, "adopt", "CH_ADOPT_KEY="+key)
+	runAdoptHelper(t, second, "import-and-restore")
+	runAdoptHelper(t, second, "check-moved")
+}
+
 func TestAdoptFinishesAfterEveryCrash(t *testing.T) {
 	_, archive, key := movedBackup(t)
 	for _, stage := range []string{"after_adopt_slot", "after_adopt_marker", "after_adopt", "after_journal", "after_marker"} {
@@ -157,6 +171,7 @@ func TestAdoptRefusesBeforeChangingAnything(t *testing.T) {
 		{"other-channel", "dev", "ENCRYPTION_ADOPT_CHANNEL_MISMATCH", key, archive, ""},
 		{"home-with-documents", "stable", "ENCRYPTION_ADOPT_HOME_NOT_FRESH", key, archive, "add-documents"},
 		{"home-with-own-key", "stable", "ENCRYPTION_ADOPT_HOME_NOT_FRESH", key, archive, "add-own-key"},
+		{"home-with-sealed-data", "stable", "ENCRYPTION_FILE_ALREADY_SEALED", key, archive, "prepare-with-sealed-data"},
 		{"conflicting-slot", "stable", "ENCRYPTION_CREDENTIAL_CONFLICT", key, archive, "add-conflicting-slot"},
 	}
 	for _, c := range cases {
@@ -235,6 +250,37 @@ func TestAdoptHelper(t *testing.T) {
 		return Adopt(ctx, AdoptRequest{Request: request, ArchiveRelativePath: movedArchive, RecoveryKey: os.Getenv("CH_ADOPT_KEY")}, manager, documents)
 	}
 	switch mode {
+	case "prepare-unused", "prepare-with-sealed-data":
+		prepared, p := Prepare(ctx, request, manager)
+		if p != nil {
+			t.Fatal("prepare", p)
+		}
+		prepared.RecoveryKey.Forget()
+		if mode == "prepare-with-sealed-data" {
+			info, p := plainHome(root, channel)
+			if p != nil {
+				t.Fatal(p)
+			}
+			state, _, p := readState(root, info)
+			if p != nil {
+				t.Fatal(p)
+			}
+			vault, err := manager.Unlock(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer vault.Forget()
+			key, err := vault.Subkey(vaultkey.PurposeFiles)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer clear(key)
+			raw, err := sealedfile.Seal([]byte("synthetic existing data"), key, sealedfile.Context{DataHomeID: state.DataHomeID, KeyID: state.KeyID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeRaw(t, home, "jobs/protected.txt", raw)
+		}
 	case "pc1-encrypt-and-back-up":
 		prepared, p := Prepare(ctx, request, manager)
 		if p != nil {

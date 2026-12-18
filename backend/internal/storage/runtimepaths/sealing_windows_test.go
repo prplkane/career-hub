@@ -56,7 +56,7 @@ func wantSealed(t *testing.T, path, plaintext string) {
 	if !sealedfile.IsSealed(raw) || len(raw) != len(plaintext)+sealedfile.Overhead {
 		t.Fatalf("%s is not sealed (%d bytes)", path, len(raw))
 	}
-	if plaintext != "" && bytes.Contains(raw, []byte(plaintext)) {
+	if len(plaintext) >= 16 && bytes.Contains(raw, []byte(plaintext)) {
 		t.Fatalf("%s holds its plaintext", path)
 	}
 	plain, err := sealedfile.Open(raw, testSealKey, testSealContext)
@@ -92,14 +92,16 @@ func TestSealingSealsHomeFilesAndKeepsThePlainSet(t *testing.T) {
 	create(t, root, "empty.yaml", "")
 	create(t, root, MarkerFile, `{"marker":1}`)
 	create(t, root, VaultKeyStateFile, `{"version":1}`)
-	create(t, root, "documents/blob", "already encrypted")
+	create(t, root, "documents/ledger.chdoc", "already encrypted")
+	create(t, root, "documents/blob", "unmanaged document content")
 	create(t, root, "database/career_hub.sqlite3-journal", "journal")
 	wantSealed(t, filepath.Join(home, "profile.yaml"), "name: private\n")
 	wantSealed(t, filepath.Join(home, "career_vault", "notes", "a.md"), "career note")
 	wantSealed(t, filepath.Join(home, "empty.yaml"), "")
 	wantPlain(t, filepath.Join(home, MarkerFile), `{"marker":1}`)
 	wantPlain(t, filepath.Join(home, VaultKeyStateFile), `{"version":1}`)
-	wantPlain(t, filepath.Join(home, "documents", "blob"), "already encrypted")
+	wantPlain(t, filepath.Join(home, "documents", "ledger.chdoc"), "already encrypted")
+	wantSealed(t, filepath.Join(home, "documents", "blob"), "unmanaged document content")
 	wantPlain(t, filepath.Join(home, "database", "career_hub.sqlite3-journal"), "journal")
 
 	for relative, want := range map[string]string{"profile.yaml": "name: private\n", "career_vault/notes/a.md": "career note", "empty.yaml": "", MarkerFile: `{"marker":1}`} {

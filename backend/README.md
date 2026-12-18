@@ -70,8 +70,8 @@ Notes on a few packages whose names undersell them:
 
 - `runtimepaths` is the filesystem-safety layer: rooted walks, Windows ACL and
   ownership checks, atomic replace, single-owner Data Home claims, and the
-  file sealing (encryption at rest, format in `sealedfile`) that every Data
-  Home read and write passes through.
+  file sealing (encryption at rest, format in `sealedfile`) for managed Data
+  Home files. SQLite and the canonical document store have their own encryption.
 - `homebackup` backs up an encrypted Data Home as the ciphertext it stores
   (archive format 3) and authenticates the archive under the Home's vault key
   before a restore extracts anything. The archive also carries the document

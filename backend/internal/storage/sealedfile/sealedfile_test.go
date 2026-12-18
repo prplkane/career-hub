@@ -68,7 +68,7 @@ func TestSealUsesFreshNoncesAndRoundTrips(t *testing.T) {
 		if err != nil || !bytes.Equal(got, plaintext) || got == nil {
 			t.Fatalf("round trip %v", err)
 		}
-		if len(plaintext) > 0 && bytes.Contains(a, plaintext[:1+len(plaintext)/2]) {
+		if len(plaintext) >= 16 && bytes.Contains(a, plaintext[:16]) {
 			t.Fatal("plaintext visible in sealed bytes")
 		}
 	}

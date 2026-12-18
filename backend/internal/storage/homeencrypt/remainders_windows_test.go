@@ -31,6 +31,7 @@ var fixtureRemainderItems = map[string]string{
 	"backups/old.zip":                                   RemainderUnrecognisedArchive,
 	"backups/restore-recovery/restore_0123":             RemainderRestoreCopy,
 	".career_hub_staging/backups/0123":                  RemainderStaging,
+	".career_hub_staging/restores/orphan":               RemainderStaging,
 	"backups/document-encryption-migration/sec240_0123": RemainderDocumentCopy,
 }
 
@@ -140,9 +141,19 @@ func remainderStep(t *testing.T, ctx context.Context, home string, slots fileSlo
 				t.Fatal("malformed removal", bad, p)
 			}
 		}
-		// old.zip changes after it was listed: its confirmation no longer
-		// names it.
-		writeRaw(t, home, "backups/old.zip", append(onDisk(t, home, "backups/old.zip"), 0))
+		// Replacing old.zip with different bytes of the same size must
+		// invalidate the confirmation even when modification time is preserved.
+		oldPath := filepath.Join(home, "backups", "old.zip")
+		info, err := os.Stat(oldPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := onDisk(t, home, "backups/old.zip")
+		changed[0] ^= 1
+		writeRaw(t, home, "backups/old.zip", changed)
+		if err := os.Chtimes(oldPath, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
 		remove = append(remove, Removal{Fingerprint: unknown})
 		result, p := RemoveRemainders(ctx, RemoveRequest{Request: request, Remove: remove}, vault)
 		if p != nil {

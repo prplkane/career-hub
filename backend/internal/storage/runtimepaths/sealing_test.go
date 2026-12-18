@@ -20,8 +20,12 @@ func TestSealedPathKeepsOnlyThePlainSet(t *testing.T) {
 		{nil, false},
 		{[]string{MarkerFile}, false},
 		{[]string{VaultKeyStateFile}, false},
-		{[]string{"documents"}, false},
-		{[]string{"documents", "objects", "ab", "blob"}, false},
+		{[]string{"documents", "key_state.json"}, false},
+		{[]string{"documents", "ledger.chdoc"}, false},
+		{[]string{"documents", "files", "doc_0123456789abcdef0123456789abcdef.chdoc"}, false},
+		{[]string{"documents", "objects", "ab", "blob"}, true},
+		{[]string{"documents", "private.sqlite3"}, true},
+		{[]string{"documents", "files", "a.chdoc"}, true},
 		{[]string{"database", "career_hub.sqlite3"}, false},
 		{[]string{"database", "career_hub.sqlite3-journal"}, false},
 		{[]string{"database", "career_hub.sqlite3-wal"}, false},
@@ -60,7 +64,7 @@ func TestSealedPathKeepsOnlyThePlainSet(t *testing.T) {
 }
 
 func TestSealedHomePathClassifiesHomeRelativePaths(t *testing.T) {
-	for relative, want := range map[string]bool{"career_vault/profile.yaml": true, "documents/files/a.chdoc": false, "applications/career_hub.sqlite3": false, MarkerFile: false} {
+	for relative, want := range map[string]bool{"career_vault/profile.yaml": true, "documents/files/doc_0123456789abcdef0123456789abcdef.chdoc": false, "documents/files/a.chdoc": true, "applications/career_hub.sqlite3": false, MarkerFile: false} {
 		if got, e := SealedHomePath(relative); e != nil || got != want {
 			t.Errorf("%s: %v %v", relative, got, e)
 		}

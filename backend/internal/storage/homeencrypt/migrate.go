@@ -728,7 +728,7 @@ func finish(ctx context.Context, request Request, j journal) (result Result, pro
 }
 
 // verifyConverted is the commit condition: every sealed-class file opens
-// under the vault, the database opens with its key and no database journal
+// under the vault, the database passes integrity_check with its key and no database journal
 // or other database is left.
 func verifyConverted(ctx context.Context, root *runtimepaths.Root, dataRoot string, s *survey) *Error {
 	if len(s.foreign) > 0 {
@@ -753,8 +753,17 @@ func verifyConverted(ctx context.Context, root *runtimepaths.Root, dataRoot stri
 	if err != nil {
 		return failure("ENCRYPTION_DATABASE_NOT_ENCRYPTED")
 	}
-	var version int
-	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	conn, err := db.Conn(ctx)
+	if err == nil {
+		var version int
+		err = conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+		if err == nil {
+			err = sqlitestore.VerifyBackup(ctx, conn, version)
+		}
+		if closeErr := conn.Close(); err == nil {
+			err = closeErr
+		}
+	}
 	if closeErr := db.Close(); err != nil || closeErr != nil {
 		return failure("ENCRYPTION_DATABASE_NOT_ENCRYPTED")
 	}

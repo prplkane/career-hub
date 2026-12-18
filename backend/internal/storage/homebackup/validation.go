@@ -247,6 +247,12 @@ func validatePayloadSeals(s payloadSource, files []File) *Error {
 			return failure("BACKUP_PAYLOAD_PATH_INVALID")
 		}
 		if !sealed {
+			// Backup roots contain no session files or recovery workspaces.
+			// Outside the canonical document formats, only the database may
+			// be stored without the file-sealing envelope.
+			if file.RelativePath != databasePath && !strings.HasPrefix(file.RelativePath, "documents/") {
+				return failure("BACKUP_PAYLOAD_NOT_SEALED")
+			}
 			continue
 		}
 		plain, _, p := s.read(file.RelativePath, sealedfile.MaxPlaintextBytes)
@@ -369,8 +375,17 @@ func (s payloadSource) readStored(relative string, file File, limit int64) (plai
 		return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
 	}
 	raw := make([]byte, int(file.SizeBytes))
-	if n, err := lease.ReadAt(raw, 0); (err != nil && !(err == io.EOF && n == len(raw))) || n != len(raw) {
-		return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+	for offset := 0; offset < len(raw); {
+		end := min(offset+runtimepaths.MaxBackupReadChunk, len(raw))
+		n, err := lease.ReadAt(raw[offset:end], int64(offset))
+		if n != end-offset || err != nil && err != io.EOF {
+			clear(raw)
+			if s.ctx.Err() != nil {
+				return nil, false, failure("BACKUP_CANCELED")
+			}
+			return nil, false, failure("BACKUP_PAYLOAD_CHANGED")
+		}
+		offset = end
 	}
 	if s.ctx.Err() != nil {
 		return nil, false, failure("BACKUP_CANCELED")

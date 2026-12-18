@@ -12,6 +12,9 @@ active path and provides backup, restore, and recovery. Homes under
 adopted implicitly. The repository-root paths below remain ignored so legacy
 copies inside a developer checkout cannot be committed.
 
+See [Data Home encryption and recovery](data_home_encryption.md) for the
+optional Windows encryption, recovery key and encrypted backup workflow.
+
 ## Never Commit
 
 - `career_vault/*.yaml`
@@ -49,7 +52,8 @@ Agent-authored application texts live below
 `outputs/application_texts/<job_id>/` when used. They may contain private
 answers but must never contain passwords, government identifiers, payment data,
 voluntary demographic answers, or private document contents. They use the
-normal data-home ACL and recovery boundary; they are not separately encrypted.
+normal Data Home ACL and recovery boundary, with file sealing when Data Home
+encryption is enabled.
 
 ## Repairing Data Home permissions
 

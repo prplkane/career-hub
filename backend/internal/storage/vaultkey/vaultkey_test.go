@@ -16,6 +16,7 @@ import (
 // The check value was checked the same way.
 const (
 	kaState    = `{"check":"525bc4032742f86a8be21621a57970f335247b9cd8a055c396a73292ad487fd0","data_home_id":"dh_00112233445566778899aabbccddeeff","key_id":"vk_000102030405060708090a0b0c0d0e0f","slots":[{"kind":"recovery","nonce":"5455565758595a5b5c5d5e5f","salt":"4445464748494a4b4c4d4e4f50515253","wrapped":"feb16daeda29cf97d77e1684c426fe3b39287755de293c8f79880301fbcb05f80db241487130f296864834b076621b3f"}],"version":1}` + "\n"
+	kaStateV2  = `{"check":"e70919a0c70282747246d829efb17ee54733ef0f1b96c569743c19c6bd9e0b6d","data_home_id":"dh_00112233445566778899aabbccddeeff","key_id":"vk_000102030405060708090a0b0c0d0e0f","slots":[{"kind":"recovery","nonce":"5455565758595a5b5c5d5e5f","salt":"4445464748494a4b4c4d4e4f50515253","wrapped":"feb16daeda29cf97d77e1684c426fe3b39287755de293c8f79880301fbcb05f80db241487130f296864834b076621b3f"}],"version":2}` + "\n"
 	kaRecovery = "60RK-4CSM-6MV3-EE1S-78XK-RF9Y-7X04-2GJ3-CJDG"
 	kaTarget   = "CareerHub/dev/vault-key/dh_00112233445566778899aabbccddeeff/vk_000102030405060708090a0b0c0d0e0f"
 )
@@ -58,7 +59,7 @@ func createKnown(t *testing.T) (*Manager, *fakeBackend, *Vault, *RecoveryKey, []
 
 func TestCreateKnownAnswers(t *testing.T) {
 	_, backend, v, rk, persisted := createKnown(t)
-	if string(persisted) != kaState {
+	if string(persisted) != kaStateV2 {
 		t.Fatalf("state\n%s", persisted)
 	}
 	if rk.Text() != kaRecovery {
@@ -135,6 +136,63 @@ func TestUnlockAndRecoverReturnTheSameKey(t *testing.T) {
 	}
 	if _, err := m.Unlock(state); code(err) != CodeUnavailable {
 		t.Fatalf("discarded slot %v", err)
+	}
+}
+
+func TestLegacyStateStillUnlocksAndRecovers(t *testing.T) {
+	m, _, created, _, _ := createKnown(t)
+	state, err := ParseState([]byte(kaState))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := created.Subkey(PurposeDatabase)
+	unlocked, err := m.Unlock(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := m.Recover(state, kaRecovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, vault := range []*Vault{unlocked, recovered} {
+		got, err := vault.Subkey(PurposeDatabase)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatal("legacy vault key changed", err)
+		}
+		vault.Forget()
+	}
+}
+
+func TestCurrentStateAuthenticatesRecoverySlot(t *testing.T) {
+	m, _, _, _, persisted := createKnown(t)
+	state, err := ParseState(persisted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*State){
+		"nonce":   func(s *State) { s.Slots[0].Nonce = "0" + s.Slots[0].Nonce[1:] },
+		"salt":    func(s *State) { s.Slots[0].Salt = "0" + s.Slots[0].Salt[1:] },
+		"wrapped": func(s *State) { s.Slots[0].Wrapped = "0" + s.Slots[0].Wrapped[1:] },
+		"version": func(s *State) { s.Version = LegacyVersion },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := state.clone()
+			mutate(&changed)
+			raw, err := changed.CanonicalBytes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed, err = ParseState(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Unlock(changed); code(err) != CodeKeyInvalid {
+				t.Fatalf("modified state unlocked: %v", err)
+			}
+			if _, err := m.Recover(changed, kaRecovery); err == nil {
+				t.Fatal("modified state recovered")
+			}
+		})
 	}
 }
 
@@ -281,7 +339,7 @@ func TestParseStateIsStrict(t *testing.T) {
 		}
 	}
 	unsupported := []string{
-		strings.Replace(kaState, `"version":1}`, `"version":2}`, 1),
+		strings.Replace(kaState, `"version":1}`, `"version":3}`, 1),
 		strings.Replace(kaState, `"kind":"recovery"`, `"kind":"passphrase"`, 1),
 	}
 	for _, content := range unsupported {

@@ -28,11 +28,14 @@ if (state === "ready") {
   const migrationRequired = errorCode === "DATA_HOME_MIGRATION_REQUIRED";
   const recoveryRequired = errorCode === "DATA_HOME_RECOVERY_REQUIRED";
   const permissionsUnsafe = errorCode === "DATA_HOME_PERMISSIONS_UNSAFE";
+  const homeLocked = errorCode === "DATA_HOME_LOCKED";
   message.textContent = migrationRequired
     ? "This workspace was created by an earlier Career Hub build and needs a reviewed local update before it can open."
     : permissionsUnsafe
       ? "Career Hub stopped because the permissions or owner of your data folder changed, so other accounts on this PC might be able to read it. Nothing was changed or deleted. See “Repairing Data Home permissions” in the private data guide."
-      : "Career Hub’s local service did not start. Your data was not removed or reset.";
+      : homeLocked
+        ? "Career Hub could not unlock this Data Home with your Windows account. Keep the folder and backups intact. With a verified encrypted backup and its recovery key, you can restore into a fresh Data Home from Settings. See the private data guide for recovery steps."
+        : "Career Hub’s local service did not start. Your data was not removed or reset.";
   code.textContent = errorCode;
   code.hidden = errorCode.length === 0;
   migrationPanel.hidden = !migrationRequired || !window.careerHubDesktop;
@@ -663,21 +666,21 @@ if (state === "encryption") {
       detail.textContent = "Nothing is encrypted until you confirm that you saved your recovery key.";
     } else if (next.phase === "migrating") {
       message.textContent = "Encrypting your workspace…";
-      detail.textContent = "Career Hub first saves a plain backup, then encrypts every file and checks it. This can take several minutes; keep the app open. If it is interrupted, Career Hub finishes the job the next time it starts.";
+      detail.textContent = "Career Hub first verifies a plain backup, then encrypts and checks the managed career files and database. This can take several minutes. Keep the app open while it works.";
     } else if (next.phase === "restarting") {
       message.textContent = "Restarting the local service…";
       detail.textContent = "";
     } else if (next.phase === "complete") {
       message.textContent = "Your workspace is encrypted.";
-      detail.textContent = (next.remainderCount > 0
-        ? `Plain copies made before encryption are still in your backups folder (${next.remainderCount}). Make an encrypted backup, then review them from Settings. `
+      detail.textContent = "Create a verified encrypted backup in Settings and keep a copy outside this PC. " + (next.remainderCount > 0
+        ? `Review the retained plain copies (${next.remainderCount}) after the backup is verified. `
         : "") + (next.backendRestarted ? "The local service is ready." : "Return to check startup.");
     } else if (next.phase === "error") {
       const cancelled = next.errorCode === "DESKTOP_ENCRYPTION_CANCELLED";
       message.textContent = cancelled ? "Encryption cancelled." : next.migrated ? "Encryption finished, but the local service did not restart." : "Encryption did not finish.";
       detail.textContent = cancelled
-        ? "Your workspace was not changed. The recovery key you saw will not be used; you get a new one if you start again."
-        : "Nothing was deleted. Return to Career Hub: if encryption was interrupted part way, startup offers to finish it.";
+        ? "Career data is unchanged. Starting encryption again prepares a new recovery key."
+        : "Keep your pre-encryption backup. Return to Career Hub to inspect startup recovery if encryption was interrupted.";
     } else {
       message.textContent = "No encryption has been started in this app session.";
       detail.textContent = "Open Settings in your workspace to encrypt it.";

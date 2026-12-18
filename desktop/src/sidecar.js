@@ -487,7 +487,7 @@ class SidecarSupervisor extends EventEmitter {
 
   get restoreInProgress() { return this._restoreOperation !== null; }
   get encryptionInProgress() { return this._encryptionOperation !== null; }
-  get maintenanceInProgress() { return this.backupInProgress || this.restoreInProgress; }
+  get maintenanceInProgress() { return this.backupInProgress || this.restoreInProgress || this.encryptionInProgress; }
 
   // This is only permission to attempt explicitly confirmed recovery, not proof
   // of a valid restore journal. The native owner re-admits its exact kind/scope.

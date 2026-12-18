@@ -182,8 +182,8 @@ func SealedHomePath(relative string) (bool, *Error) {
 
 // sealedPath reports whether a Home-relative path (normalized components) is
 // sealed. The plain set: the Home marker and key state, which are read before
-// unlocking; the agent connection file; documents/, which has its own
-// authenticated encryption; SQLite databases with their journals, which the
+// unlocking; the agent connection file; the document key state, ledger and
+// managed document blobs, which have their own formats; SQLite databases with their journals, which the
 // database layer encrypts; and the backup stored-bytes areas, archives under
 // backups/, the restore journal and the encryption journal.
 func sealedPath(parts []string) bool {
@@ -205,7 +205,19 @@ func sealedPath(parts []string) bool {
 		return false
 	}
 	if parts[0] == "documents" {
-		return false
+		if len(parts) == 2 && (parts[1] == "key_state.json" || parts[1] == "ledger.chdoc") {
+			return false
+		}
+		if len(parts) == 3 && parts[1] == "files" {
+			name := parts[2]
+			if len(name) == len("doc_")+32+len(".chdoc") && strings.HasPrefix(name, "doc_") && strings.HasSuffix(name, ".chdoc") {
+				id := name[len("doc_") : len(name)-len(".chdoc")]
+				return strings.ContainsFunc(id, func(c rune) bool {
+					return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')
+				})
+			}
+		}
+		return true
 	}
 	last := parts[len(parts)-1]
 	for _, suffix := range []string{".sqlite3", ".sqlite3-journal", ".sqlite3-wal", ".sqlite3-shm"} {

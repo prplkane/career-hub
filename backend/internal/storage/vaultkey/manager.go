@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strings"
 )
 
 // Backend is the credential store for the Windows slot. Read's found flag
@@ -55,21 +56,33 @@ const (
 )
 
 const (
-	subkeyInfo    = "CareerHub vault v1 "
-	keyCheckInfo  = "CareerHub vault v1 key-check"
-	keyCheckLabel = "CareerHub vault v1 key check\x00"
+	subkeyInfo      = "CareerHub vault v1 "
+	keyCheckInfo    = "CareerHub vault v1 key-check"
+	keyCheckLabel   = "CareerHub vault v1 key check\x00"
+	keyCheckLabelV2 = "CareerHub vault v2 key check\x00"
 )
 
-// keyCheck is HMAC-SHA256 under a dedicated subkey over the Data Home and key
-// ids. It reveals nothing about the key and binds the key to its state.
-func keyCheck(vaultKey []byte, homeID, keyID string) ([]byte, error) {
+// keyCheck authenticates the Home and key ids and, for new states, the
+// recovery slot. The legacy version keeps its original check for compatibility.
+func keyCheck(vaultKey []byte, state State) ([]byte, error) {
 	macKey, err := hkdf.Key(sha256.New, vaultKey, nil, keyCheckInfo, KeyBytes)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(macKey)
 	mac := hmac.New(sha256.New, macKey)
-	mac.Write([]byte(keyCheckLabel + homeID + "\x00" + keyID))
+	switch state.Version {
+	case LegacyVersion:
+		mac.Write([]byte(keyCheckLabel + state.DataHomeID + "\x00" + state.KeyID))
+	case Version:
+		if len(state.Slots) != 1 {
+			return nil, failure(CodeStateInvalid)
+		}
+		slot := state.Slots[0]
+		mac.Write([]byte(keyCheckLabelV2 + strings.Join([]string{state.DataHomeID, state.KeyID, slot.Kind, slot.Nonce, slot.Salt, slot.Wrapped}, "\x00")))
+	default:
+		return nil, failure(CodeStateUnsupported)
+	}
 	return mac.Sum(nil), nil
 }
 
@@ -79,7 +92,7 @@ func matchesState(key []byte, state State) bool {
 	if err != nil {
 		return false
 	}
-	got, err := keyCheck(key, state.DataHomeID, state.KeyID)
+	got, err := keyCheck(key, state)
 	return err == nil && hmac.Equal(got, want)
 }
 
@@ -207,12 +220,7 @@ func (m *Manager) Create(homeID string, persist func(state []byte) error) (*Vaul
 	if err != nil {
 		return fail(operationError("wrap", err))
 	}
-	check, err := keyCheck(vaultKey, homeID, keyID)
-	if err != nil {
-		return fail(operationError("check", err))
-	}
 	state := State{
-		Check:      hex.EncodeToString(check),
 		DataHomeID: homeID,
 		KeyID:      keyID,
 		Slots: []RecoverySlot{{
@@ -223,6 +231,11 @@ func (m *Manager) Create(homeID string, persist func(state []byte) error) (*Vaul
 		}},
 		Version: Version,
 	}
+	check, err := keyCheck(vaultKey, state)
+	if err != nil {
+		return fail(operationError("check", err))
+	}
+	state.Check = hex.EncodeToString(check)
 	content, err := state.CanonicalBytes()
 	if err != nil {
 		return fail(err)

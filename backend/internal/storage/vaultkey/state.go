@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	Version       = 1
+	LegacyVersion = 1
+	Version       = 2
 	KeyBytes      = 32
 	MaxStateBytes = 4096
 
-	// SlotRecovery is the only slot kind stored in a version 1 state file.
+	// SlotRecovery is the only slot kind stored in either supported version.
 	SlotRecovery = "recovery"
 
 	saltBytes    = 16
@@ -79,7 +80,8 @@ type RecoverySlot struct {
 
 // State is the non-secret key state. Fields are in canonical JSON order.
 // Check is a key check value: it confirms a key unlocked from any slot is this
-// state's vault key before anything is read or written with it.
+// state's vault key before anything is read or written with it. Version 2
+// also authenticates the recovery slot before a Windows-account unlock.
 type State struct {
 	Check      string         `json:"check"`
 	DataHomeID string         `json:"data_home_id"`
@@ -118,7 +120,7 @@ func validateIdentity(homeID, keyID string) error {
 }
 
 func (s State) validate() error {
-	if s.Version != Version {
+	if s.Version != LegacyVersion && s.Version != Version {
 		return failure(CodeStateUnsupported)
 	}
 	if err := validateIdentity(s.DataHomeID, s.KeyID); err != nil {
@@ -169,7 +171,7 @@ func ParseState(content []byte) (State, error) {
 	if probe.Version == nil {
 		return State{}, failure(CodeStateInvalid)
 	}
-	if !bytes.Equal(probe.Version, []byte("1")) {
+	if !bytes.Equal(probe.Version, []byte("1")) && !bytes.Equal(probe.Version, []byte("2")) {
 		return State{}, failure(CodeStateUnsupported)
 	}
 	for _, slot := range probe.Slots {

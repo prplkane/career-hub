@@ -36,7 +36,7 @@ export function initDesktopEncryption(api) {
     root.hidden = !current.available;
     const encrypted = homeEncryption === "encrypted";
     if (encrypted) {
-      summary.textContent = "This Data Home is encrypted at rest. Its key is kept in Windows Credential Manager; your recovery key opens it anywhere else.";
+      summary.textContent = "This Data Home is encrypted at rest. Windows Credential Manager unlocks it automatically. Use your recovery key and an encrypted backup to restore on another PC.";
     }
     controls.hidden = false;
     start.hidden = encrypted;
@@ -51,13 +51,13 @@ export function initDesktopEncryption(api) {
     adoptTitle.textContent = encrypted ? "Restore from another PC stopped?" : "Moving to a new PC?";
     adoptNoteText.textContent = encrypted
       ? "If a restore from another PC stopped part way, continue it here with the same backup. Your recovery key is not needed again."
-      : "Put the encrypted backup ZIP from your other PC in this workspace’s backups folder, then restore it here with your recovery key. The backup replaces this workspace’s data; a plain copy of the current data stays in the backups folder.";
+      : "On a fresh installation, put the encrypted backup ZIP in this workspace’s backups folder and restore it with your recovery key. The backup replaces this workspace’s data; a plain copy of the current data stays in the backups folder.";
     adopt.disabled = pending || !current.canStart || !confirm.checked;
     confirm.disabled = pending;
     root.setAttribute("aria-busy", String(pending));
     const attempt = { review: "review", adopt: "restore from another PC" }[current.mode] || "encryption attempt";
     status.textContent = current.phase === "error" && current.errorCode === "DESKTOP_ENCRYPTION_CANCELLED"
-      ? "Cancelled; nothing changed. You can start again."
+      ? "Cancelled; career data is unchanged. You can start again."
       : current.phase === "error" ? `The last ${attempt} did not finish. See the code below.`
         : encrypted ? "Plain copies made before encryption can stay in the backups folder. Review them to delete the ones you no longer need."
           : "Save your work before starting. You will need somewhere safe to keep the recovery key.";

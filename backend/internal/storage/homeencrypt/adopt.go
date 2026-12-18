@@ -85,11 +85,16 @@ func adoptHome(ctx context.Context, request AdoptRequest, manager *vaultkey.Mana
 	if archive.Manifest.DataHomeChannel != home.Channel {
 		return "", failure("ENCRYPTION_ADOPT_CHANNEL_MISMATCH")
 	}
-	// Only a key state this same adoption wrote may already be there.
-	if statePresent && string(ownState) != string(archive.KeyStateBytes) {
-		return "", failure("ENCRYPTION_ADOPT_HOME_NOT_FRESH")
-	}
-	if statePresent && home.DataHomeID != archive.KeyState.DataHomeID {
+	// An abandoned preparation may have left its key state behind. It can
+	// be replaced only if it belongs to this still-plain Home and no bytes
+	// were encrypted under it. A malformed or foreign state stays untouched.
+	replaceUnused := statePresent && string(ownState) != string(archive.KeyStateBytes)
+	if replaceUnused {
+		state, err := vaultkey.ParseState(ownState)
+		if err != nil || state.DataHomeID != home.DataHomeID {
+			return "", failure("ENCRYPTION_ADOPT_HOME_NOT_FRESH")
+		}
+	} else if statePresent && home.DataHomeID != archive.KeyState.DataHomeID {
 		return "", failure("ENCRYPTION_ADOPT_HOME_NOT_FRESH")
 	}
 
@@ -107,6 +112,13 @@ func adoptHome(ctx context.Context, request AdoptRequest, manager *vaultkey.Mana
 	if q != nil {
 		return "", archiveFailure(q, "ENCRYPTION_ARCHIVE_INVALID")
 	}
+	s, p := surveyHome(ctx, root)
+	if p != nil {
+		return "", p
+	}
+	if p := untouched(ctx, root, s); p != nil {
+		return "", p
+	}
 
 	// The key opens the backup. From here on the Home and the credential store
 	// change; each step can be repeated by running Adopt again.
@@ -118,7 +130,7 @@ func adoptHome(ctx context.Context, request AdoptRequest, manager *vaultkey.Mana
 		}
 		return "", failure("ENCRYPTION_VAULT_UNAVAILABLE")
 	}
-	stateWritten := statePresent
+	stateWritten := statePresent && !replaceUnused
 	defer func() {
 		// A slot this call wrote, for a key state it never wrote, protects
 		// nothing: take it away again.
@@ -126,6 +138,14 @@ func adoptHome(ctx context.Context, request AdoptRequest, manager *vaultkey.Mana
 			_ = manager.DiscardWindowsSlot(archive.KeyState)
 		}
 	}()
+	if replaceUnused {
+		if removed, e := root.RemoveFile(runtimepaths.VaultKeyStateFile, ownState); e != nil || !removed {
+			return "", failure("ENCRYPTION_CLEANUP_FAILED")
+		}
+		// Retain the old Windows slot: another copy of a Home with that
+		// identity may still depend on it.
+		statePresent = false
+	}
 	checkpoint("after_adopt_slot")
 	if home.DataHomeID != archive.KeyState.DataHomeID {
 		marker, present, e := root.ReadFile(datahome.MarkerPath, datahome.MaxMarkerBytes)

@@ -43,8 +43,8 @@
 // ReplaceFile write and unseals what the read, window, listing and run-report
 // primitives return, so callers see plaintext, plaintext sizes and plaintext
 // limits. The plain set stays unsealed: the Home marker and vault key state
-// (read before unlocking), the agent connection file, documents/ (which has
-// its own encryption) and SQLite databases with their journals (encrypted by
+// (read before unlocking), the agent connection file, canonical document
+// state, ledger and encrypted blobs, and SQLite databases with their journals (encrypted by
 // the database layer), and the encryption journal. Backup areas hold stored
 // bytes and are plain too: the restore journal, backup and restore staging
 // under .career_hub_staging, backups/restore-recovery, the document migration's

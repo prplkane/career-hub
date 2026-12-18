@@ -39,6 +39,8 @@ var fixtureSealed = map[string]string{
 	"jobs/a.txt":                     "synthetic job",
 	"resume_versions/a.txt":          "synthetic resume",
 	"career_vault/notes/a.md":        "synthetic note",
+	"documents/private.pdf":          "synthetic unmanaged document",
+	".careerhub-create-personal.tmp": "synthetic non-stage file",
 	"session/notes.json":             "synthetic session note",
 	"career_vault/logs/intake.jsonl": "{\"event\":\"one\"}\n{\"event\":\"two\"}\n",
 }
@@ -46,9 +48,10 @@ var fixtureSealed = map[string]string{
 // Plaintext files encryption leaves as they are, listed as remainders.
 var fixtureRemainders = map[string]string{
 	"backups/old.zip": "older plain archive",
-	"backups/restore-recovery/restore_0123/receipt.json":                "old receipt",
-	".career_hub_staging/backups/0123/jobs/a.txt":                       "old staged copy",
-	"backups/document-encryption-migration/sec240_0123/documents/a.bin": "old document copy",
+	"backups/restore-recovery/restore_0123/receipt.json":                      "old receipt",
+	".career_hub_staging/backups/0123/jobs/a.txt":                             "old staged copy",
+	".career_hub_staging/restores/orphan/applications/career_hub.sqlite3-wal": "old staged SQLite WAL",
+	"backups/document-encryption-migration/sec240_0123/documents/a.bin":       "old document copy",
 }
 
 const agentConnection = "{\"synthetic\":true}"
@@ -56,7 +59,7 @@ const agentConnection = "{\"synthetic\":true}"
 // lookalike starts like a sealed file without being one.
 var lookalike = []byte("CHSEAL\x00\x01not really sealed")
 
-const tornStage = "jobs/.careerhub-replace-torn.tmp"
+const tornStage = "jobs/.careerhub-replace-ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp"
 
 // fileSlots is a credential store kept in files outside the Home, so a slot
 // written by one helper process is there for the next.
@@ -182,6 +185,19 @@ func TestMigrationRecoversFromEveryStep(t *testing.T) {
 	}
 }
 
+func TestRecoveryRefusesDamagedPublishedDatabase(t *testing.T) {
+	home, slots := newFixture(t, "seed")
+	runHelper(t, home, slots, "prepare")
+	runHelper(t, home, slots, "crash-after_database")
+	raw := onDisk(t, home, databasePath)
+	if len(raw) < 8192 {
+		t.Fatal("fixture needs at least two database pages")
+	}
+	clear(raw[4096:8192])
+	writeRaw(t, home, databasePath, raw)
+	runHelper(t, home, slots, "recover-corrupt-database")
+}
+
 func TestMigrationRefusesBeforeChangingAnything(t *testing.T) {
 	for _, mode := range []string{"refuse-unconfirmed", "refuse-stale-confirmation", "refuse-unprepared", "refuse-sealed-file", "refuse-large-file", "refuse-foreign-database", "refuse-wrong-vault", "refuse-read-only"} {
 		t.Run(mode, func(t *testing.T) {
@@ -281,6 +297,14 @@ func TestEncryptionHelper(t *testing.T) {
 			t.Fatal("recover", p)
 		}
 		wantResult(t, home, result)
+	case "recover-corrupt-database":
+		if _, p := recoverPending(t, ctx, home, request, manager); p == nil || p.Code != "ENCRYPTION_DATABASE_NOT_ENCRYPTED" {
+			t.Fatal("corrupt database accepted or unexpected refusal", p)
+		}
+		wantFile(t, home, JournalPath)
+		if backups, err := filepath.Glob(filepath.Join(home, "backups", "pre-encryption-*.zip")); err != nil || len(backups) != 1 {
+			t.Fatal("original recovery backup missing", err)
+		}
 	case "refused-pending":
 		// Ordinary admission refuses the Home until the migration finishes.
 		if _, p := datahome.Inspect(home, nil); p == nil || (p.Code != "DATA_HOME_RECOVERY_REQUIRED" && p.Code != "DATA_HOME_LOCKED") {

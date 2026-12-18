@@ -18,6 +18,7 @@ type homeFile struct {
 	path     string
 	size     int64 // stored bytes
 	readOnly bool
+	digest   string // populated when a remainder is offered for deletion
 }
 
 // survey is one walk of the Home, every file classified by classify.
@@ -29,8 +30,8 @@ type survey struct {
 	remainders []homeFile
 }
 
-// surveyHome walks the Home root. documents/ is not entered: it is plain-class
-// as a whole. Sizes are stored sizes.
+// surveyHome walks the Home, including unmanaged files under documents/.
+// Sizes are stored sizes.
 func surveyHome(ctx context.Context, root *runtimepaths.Root) (*survey, *Error) {
 	s := &survey{}
 	count := 0
@@ -48,9 +49,6 @@ func surveyHome(ctx context.Context, root *runtimepaths.Root) (*survey, *Error) 
 				name = relative + "/" + entry.Name
 			}
 			if entry.IsDirectory {
-				if name == "documents" {
-					continue
-				}
 				children, present, e := root.ListDirectoryEntries(name)
 				if e != nil || !present {
 					return failure("ENCRYPTION_HOME_UNAVAILABLE")
@@ -64,7 +62,7 @@ func surveyHome(ctx context.Context, root *runtimepaths.Root) (*survey, *Error) 
 			if p != nil {
 				return p
 			}
-			file := homeFile{name, entry.Size, entry.ReadOnly}
+			file := homeFile{path: name, size: entry.Size, readOnly: entry.ReadOnly}
 			switch kind {
 			case classSealed:
 				s.sealed = append(s.sealed, file)
@@ -94,7 +92,15 @@ func surveyHome(ctx context.Context, root *runtimepaths.Root) (*survey, *Error) 
 // create left when its process stopped. It holds nothing anyone reads.
 func stageLeftover(relative string) bool {
 	name := path.Base(relative)
-	return strings.HasSuffix(name, ".tmp") && (strings.HasPrefix(name, ".careerhub-replace-") || strings.HasPrefix(name, ".careerhub-create-"))
+	for _, prefix := range []string{".careerhub-replace-", ".careerhub-create-"} {
+		if token, ok := strings.CutPrefix(name, prefix); ok {
+			token, ok = strings.CutSuffix(token, ".tmp")
+			return ok && len(token) >= 26 && !strings.ContainsFunc(token, func(c rune) bool {
+				return !(c >= 'A' && c <= 'Z' || c >= '2' && c <= '7')
+			})
+		}
+	}
+	return false
 }
 
 // readStored reads up to n stored bytes of relative from offset through the

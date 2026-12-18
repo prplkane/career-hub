@@ -24,6 +24,10 @@ change is called out under **Changed** with its migration path.
   the required compatible `x/sys` and `x/text` versions.
 - The backend uses the `github.com/ncruces/go-sqlite3` SQLite driver (SQLite
   3.54.1) in place of `modernc.org/sqlite`. Plain database files keep the same format.
+- Settings can encrypt the Data Home, with automatic Windows-account unlock
+  and a printable recovery key. A verified encrypted backup and that key
+  support restoration on another PC. The old plain backup is retained for
+  review. See the [encryption and recovery guide](docs/guides/data_home_encryption.md).
 
 ## [0.3.5] - 2026-11-24
 

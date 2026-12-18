@@ -7,15 +7,85 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 const repo = path.resolve(__dirname, "..");
 const originalElectron = path.join(repo, "desktop/node_modules/electron/dist/electron.exe");
 const executable = process.env.CAREERHUB_ELECTRON_EXECUTABLE || originalElectron;
 const testVaultImport = process.env.CAREERHUB_DESKTOP_TEST_VAULT_IMPORT === "1";
-const testEmptyProfile = process.env.CAREERHUB_DESKTOP_TEST_EMPTY_PROFILE === "1";
+const testEncryption = process.env.CAREERHUB_DESKTOP_TEST_ENCRYPTION === "1";
+const testEmptyProfile = testEncryption || process.env.CAREERHUB_DESKTOP_TEST_EMPTY_PROFILE === "1";
 assert.ok(!(testVaultImport && testEmptyProfile), "run setup paths with separate disposable Homes");
 const hash = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+const sealedPrefix = Buffer.from("CHSEAL\0\x01", "binary");
+
+async function checkEncryptedProfile(page) {
+  await page.waitForURL("http://127.0.0.1:*/**", { timeout: 30000 });
+  const origin = new URL(page.url()).origin;
+  await page.goto(origin + "/#profile");
+  await page.waitForFunction(() => document.querySelector("#profile-name")?.value === "Synthetic Empty Edited");
+  return origin;
+}
+
+async function qualifyEncryption(page, home, root, index) {
+  const openSettings = async () => {
+    await page.locator("#open-interface-settings").click();
+    await page.locator("#desktop-encryption-settings").waitFor({ state: "visible" });
+  };
+  await openSettings();
+  if (index === 1) {
+    assert.match(await page.locator("#desktop-encryption-summary").textContent(), /encrypted at rest/);
+    await page.locator("#interface-settings-panel .settings-close-button").click();
+    return new URL(page.url()).origin;
+  }
+  await page.locator("#desktop-encryption-confirm").check();
+  await page.locator("#desktop-encryption-start").click();
+  await page.locator("#encryption-key-panel").waitFor({ state: "visible", timeout: 60000 });
+  assert.equal(await page.locator("#encryption-key").evaluate((node) =>
+    node.children.length === 9 && [...node.children].every((group) => /^[0-9A-HJKMNP-TV-Z]{4}$/.test(group.textContent))), true);
+  assert.equal(await page.locator("#encryption-confirm").isDisabled(), true);
+  // The synthetic recovery key is deliberately excluded from screenshots and output.
+  await page.locator("#encryption-key-saved").check();
+  await page.locator("#encryption-confirm").click();
+  await page.getByText("Your workspace is encrypted.", { exact: true }).waitFor({ timeout: 120000 });
+  await page.locator("#encryption-return").click();
+  let origin = await checkEncryptedProfile(page);
+  assert.ok(fs.readFileSync(path.join(home, "career_vault/profile.yaml")).subarray(0, sealedPrefix.length).equals(sealedPrefix));
+  assert.ok(!fs.readFileSync(path.join(home, "applications/career_hub.sqlite3")).subarray(0, 16).equals(Buffer.from("SQLite format 3\0")));
+
+  await openSettings();
+  await page.locator("#desktop-backup-confirm").check();
+  await page.locator("#desktop-backup-start").click();
+  await page.getByText("Verified backup saved.", { exact: true }).waitFor({ timeout: 120000 });
+  const archive = await page.locator("#backup-path").textContent();
+  assert.match(archive, /^backups\/[A-Za-z0-9_.-]+\.zip$/);
+  const zip = path.join(home, archive);
+  const portable = path.join(root, "verified-encrypted-backup.zip");
+  fs.copyFileSync(zip, portable, fs.constants.COPYFILE_EXCL);
+  execFileSync("python", ["-c", [
+    "import json, sys, zipfile",
+    "with zipfile.ZipFile(sys.argv[1]) as archive:",
+    "    assert json.loads(archive.read('manifest.json'))['format_version'] == 3",
+    "    assert archive.read('career_vault/profile.yaml').startswith(b'CHSEAL\\x00\\x01')",
+  ].join("\n"), portable], { stdio: "pipe", windowsHide: true });
+  await page.locator("#backup-return").click();
+  origin = await checkEncryptedProfile(page);
+
+  await openSettings();
+  await page.locator("#desktop-encryption-confirm").check();
+  await page.locator("#desktop-encryption-review").click();
+  const oldCopy = page.locator("#remainders-list li").filter({ hasText: "pre-encryption-" });
+  await oldCopy.waitFor({ state: "visible", timeout: 120000 });
+  assert.equal(await oldCopy.count(), 1);
+  await oldCopy.locator("input[type=checkbox]").check();
+  await page.locator("#remainders-confirm").check();
+  await page.locator("#remainders-delete").click();
+  await page.getByText(/Deleted 1 of 1/).waitFor({ timeout: 120000 });
+  await page.locator("#remainders-done").click();
+  await page.locator("#encryption-return").click();
+  origin = await checkEncryptedProfile(page);
+  return origin;
+}
 
 async function captureHidden(page, screenshot) {
   await page.evaluate(() => Promise.race([
@@ -238,6 +308,10 @@ async function run(root, index) {
       await page.waitForFunction(() => document.querySelector("#profile-name")?.value === "Synthetic Empty Edited");
       assert.deepEqual(problems, []);
     }
+    if (testEncryption) {
+      origin = await qualifyEncryption(page, path.join(root, "Local/CareerHub/dev-go-preview"), root, index);
+      assert.deepEqual(problems, []);
+    }
     if (!fs.existsSync(screenshot)) await captureHidden(page, screenshot);
     if (index === 0) {
       await page.locator("#open-interface-settings").click();
@@ -311,10 +385,27 @@ async function main() {
     'app.on("child-process-gone", (_e, d) => console.error("QA_PROCESS_GONE " + JSON.stringify(d)));',
     'require(process.env.CAREERHUB_TEST_REPO + "/desktop/src/main.js");',
   ].join("\n"), { flag: "wx" });
-  const first = await run(root, 0);
   const home = path.join(root, "Local/CareerHub/dev-go-preview");
-  const marker = fs.readFileSync(path.join(home, ".career_hub_data_home.json"));
-  const second = await run(root, 1);
+  let first, second, marker;
+  try {
+    first = await run(root, 0);
+    marker = fs.readFileSync(path.join(home, ".career_hub_data_home.json"));
+    second = await run(root, 1);
+  } finally {
+    // Remove only the slot named by the test's own randomly generated Home.
+    const stateFile = path.join(home, ".career_hub_vault_key.json");
+    if (testEncryption && fs.existsSync(stateFile)) {
+      const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      assert.match(state.data_home_id, /^dh_[0-9a-f]{32}$/);
+      assert.match(state.key_id, /^vk_[0-9a-f]{32}$/);
+      execFileSync("python", ["-c", [
+        "import ctypes, sys",
+        "delete = ctypes.WinDLL('advapi32', use_last_error=True).CredDeleteW",
+        "delete.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32]",
+        "assert delete(sys.argv[1], 1, 0) or ctypes.get_last_error() == 1168",
+      ].join("\n"), `CareerHub/dev/vault-key/${state.data_home_id}/${state.key_id}`], { stdio: "pipe", windowsHide: true });
+    }
+  }
   assert.deepEqual(fs.readFileSync(path.join(home, ".career_hub_data_home.json")), marker);
   assert.equal(first.discoveryID, second.discoveryID, "restart/reimport must retain the same discovery");
   if (testVaultImport) {
@@ -323,12 +414,16 @@ async function main() {
       assert.equal(hash(path.join(directory, name)), hash(path.join(home, "career_vault", name)), "Vault file changed during import/restart");
     }
   }
-  if (testEmptyProfile) {
+  if (testEncryption) {
+    for (const name of ["experience_blocks", "project_blocks", "skill_blocks", "proof_blocks", "visa_profile"]) {
+      assert.ok(fs.readFileSync(path.join(home, "career_vault", name + ".yaml")).subarray(0, sealedPrefix.length).equals(sealedPrefix));
+    }
+  } else if (testEmptyProfile) {
     for (const name of ["experience_blocks", "project_blocks", "skill_blocks", "proof_blocks"]) {
       assert.equal(fs.readFileSync(path.join(home, "career_vault", name + ".yaml"), "utf8"), "[]\n");
     }
     assert.doesNotMatch(fs.readFileSync(path.join(home, "career_vault/visa_profile.yaml"), "utf8"), /\b(true|false)\b/);
   }
-  console.log(JSON.stringify({ result: "PASS", vaultImport: testVaultImport, emptyProfile: testEmptyProfile, boundary: "unpackaged actual Electron + Go, hidden software-rendered QA window, sandbox unchanged, native email-file import/dedup/restart/quit; optional explicit Vault import or empty-profile editing/restart; not installed cutover or GPU qualification", root, runs: [first, second] }));
+  console.log(JSON.stringify({ result: "PASS", vaultImport: testVaultImport, emptyProfile: testEmptyProfile, encryption: testEncryption, boundary: "unpackaged actual Electron + Go, hidden software-rendered QA window, sandbox unchanged, native email-file import/dedup/restart/quit; optional explicit Vault import, empty-profile editing/restart or encryption/backup/review; not installed cutover or GPU qualification", root, runs: [first, second] }));
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
