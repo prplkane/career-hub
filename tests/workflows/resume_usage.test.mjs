@@ -20,6 +20,14 @@ test("Resume Library traces unique applications and keeps corrected submissions"
       await page.waitForFunction(() => !document.querySelector("#vault-setup-apply").disabled);
       await page.locator("#vault-setup-apply").click();
       await page.waitForFunction(() => document.querySelector("#profile-name")?.value === "Synthetic Candidate");
+      await page.locator("#edit-profile-button").click();
+      await page.locator("#profile-email").fill("synthetic@example.invalid");
+      await page.locator("#profile-current-location").fill("Synthetic City");
+      await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith("/api/vault/profile") && r.request().method() === "PUT" && r.status() === 200),
+        page.locator("#save-profile-button").click(),
+      ]);
+
       [first, second, job] = await page.evaluate(async () => {
         const { api } = await import("/ui/api.js");
         const upload = async (name) => (await api.uploadResumeVersion(
