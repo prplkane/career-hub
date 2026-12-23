@@ -34,13 +34,26 @@ type ResumeEntry struct {
 	*ResumeManagement
 }
 
+// ResumeApplicationReference summarizes a single application's relationship to
+// the immutable Resume Version. Historical submissions survive correction.
+type ResumeApplicationReference struct {
+	JobID      string `json:"job_id"`
+	Company    string `json:"company"`
+	Title      string `json:"title"`
+	Selected   bool   `json:"selected"`
+	Submitted  bool   `json:"submitted"`
+	Historical bool   `json:"historical"`
+	LastUsedAt string `json:"last_used_at,omitempty"`
+}
+
 type ResumeManagement struct {
-	Archived  bool        `json:"archived"`
-	AddedAt   Value       `json:"added_at"`
-	FileType  string      `json:"file_type"`
-	SizeBytes json.Number `json:"size_bytes"`
-	Usage     ResumeUsage `json:"usage"`
-	Deletable bool        `json:"deletable"`
+	Archived              bool                         `json:"archived"`
+	AddedAt               Value                        `json:"added_at"`
+	FileType              string                       `json:"file_type"`
+	SizeBytes             json.Number                  `json:"size_bytes"`
+	Usage                 ResumeUsage                  `json:"usage"`
+	Deletable             bool                         `json:"deletable"`
+	ApplicationReferences []ResumeApplicationReference `json:"application_references"`
 }
 
 // DigestIdentity is an internal projection, never a browser management payload.
@@ -147,8 +160,12 @@ func resumeLibraryProjection(q *queryState, filters ResumeFilters, includeIdenti
 			return err
 		}
 		usage := map[string]ResumeUsage{}
+		references := map[string][]ResumeApplicationReference{}
 		if filters.IncludeArchived {
 			if err := resumeUsage(q, ids, usage); err != nil {
+				return err
+			}
+			if err := resumeApplicationReferences(q, ids, references); err != nil {
 				return err
 			}
 		}
@@ -169,7 +186,15 @@ func resumeLibraryProjection(q *queryState, filters ResumeFilters, includeIdenti
 					return failure("resumes", "DATABASE_VALUE_UNSUPPORTED", nil)
 				}
 				counts := usage[ids[i]]
-				entry.ResumeManagement = &ResumeManagement{raw[7] != nil, added, resumeFileType(fileName), size, counts, counts == (ResumeUsage{})}
+				refs := references[ids[i]]
+				if refs == nil {
+					refs = []ResumeApplicationReference{}
+				}
+				entry.ResumeManagement = &ResumeManagement{
+					Archived: raw[7] != nil, AddedAt: added, FileType: resumeFileType(fileName),
+					SizeBytes: size, Usage: counts, Deletable: counts == (ResumeUsage{}) && len(refs) == 0,
+					ApplicationReferences: refs,
+				}
 				if includeIdentities {
 					hash, ok := raw[4].(string)
 					if !ok {
@@ -225,6 +250,49 @@ func resumeUsage(q *queryState, ids []string, usage map[string]ResumeUsage) *Err
 		}
 	}
 	return nil
+}
+
+// Group all links by application, including an initial submission later
+// corrected to a different version. The existing reference counts remain
+// unchanged for consumers. The list never reads resume files.
+func resumeApplicationReferences(q *queryState, ids []string, result map[string][]ResumeApplicationReference) *Error {
+	return q.batches(ids, "resume_application_references", `WITH links AS (
+		SELECT resume_id, job_id, 1 AS selected, 0 AS submitted, 0 AS historical, attached_at AS used_at
+		FROM application_resume_attachments
+		UNION ALL
+		SELECT j.applied_resume_id, j.job_id, 0,
+			CASE WHEN NOT EXISTS (SELECT 1 FROM application_applied_resume_events e WHERE e.job_id=j.job_id)
+				THEN j.applied_resume_recorded ELSE 0 END, 0, ''
+		FROM job_applications j WHERE j.applied_resume_id IS NOT NULL
+		UNION ALL
+		SELECT e.resume_id, e.job_id, 0,
+			e.event_id=(SELECT MAX(latest.event_id) FROM application_applied_resume_events latest WHERE latest.job_id=e.job_id),
+			1, e.occurred_at
+		FROM application_applied_resume_events e WHERE e.resume_id IS NOT NULL
+	)
+	SELECT links.resume_id, j.job_id, j.company, j.title, MAX(links.selected),
+		MAX(links.submitted), MAX(links.historical), MAX(links.used_at)
+	FROM links JOIN job_applications j ON j.job_id=links.job_id
+	WHERE links.resume_id IN (`, `)
+	GROUP BY links.resume_id, j.job_id, j.company, j.title
+	ORDER BY MAX(links.used_at) DESC, j.job_id`, 8, func(raw []any) error {
+		id, idOK := raw[0].(string)
+		jobID, jobOK := raw[1].(string)
+		company, companyOK := raw[2].(string)
+		title, titleOK := raw[3].(string)
+		selected, selectedErr := truth(raw[4])
+		submitted, submittedErr := truth(raw[5])
+		historical, historicalErr := truth(raw[6])
+		usedAt, dateOK := raw[7].(string)
+		if !idOK || !jobOK || !companyOK || !titleOK || !dateOK || selectedErr != nil || submittedErr != nil || historicalErr != nil {
+			return errors.New("unsupported application reference")
+		}
+		result[id] = append(result[id], ResumeApplicationReference{
+			JobID: jobID, Company: company, Title: title, Selected: selected,
+			Submitted: submitted, Historical: historical, LastUsedAt: usedAt,
+		})
+		return nil
+	})
 }
 
 func ReadResumeDigestIdentities(ctx context.Context, db *sql.DB) (map[string]DigestIdentity, *Error) {

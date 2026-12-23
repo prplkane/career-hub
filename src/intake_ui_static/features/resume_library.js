@@ -23,6 +23,7 @@ let prepareReviewForSource = null;
 let renderJobApplication = null;
 let renderJobWorkspaceMaterials = null;
 let uploadDocument = null;
+let openSavedJobWorkspace = null;
 
 let resumeLibraryManagementLoaded = false;
 
@@ -260,14 +261,37 @@ function resumeLibraryRecordsForVisibility() {
   return state.resumeLibraryManagement.filter((resume) => (resume.archived === true) === archived);
 }
 
-function resumeUsageLabel(usage = {}) {
+function resumeUsageLabel(resume) {
+  if (Array.isArray(resume.application_references)) {
+    const count = resume.application_references.length;
+    if (!count) return "Not used in an application yet";
+    return count === 1 ? "1 application" : `${count} applications`;
+  }
+  const usage = resume.usage || {};
   const references = [
     Number(usage.current_application_selections || 0),
     Number(usage.applied_resume_snapshots || 0),
     Number(usage.submitted_resume_events || 0),
   ].reduce((total, value) => total + value, 0);
-  if (!references) return "Not used in an application yet";
-  return `${references} application reference${references === 1 ? "" : "s"}`;
+  return references ? `${references} application reference${references === 1 ? "" : "s"}` : "Not used in an application yet";
+}
+
+function renderResumeReferences(resume) {
+  const references = resume.application_references;
+  if (!Array.isArray(references) || !references.length) return "";
+  return `<details class="resume-library-usage">
+    <summary>Where used</summary>
+    <ul>${references.map((reference) => {
+      const role = [reference.company, reference.title].filter(Boolean).join(" — ") || reference.job_id;
+      const uses = [];
+      if (reference.selected) uses.push("Selected");
+      if (reference.submitted) uses.push("Submitted");
+      else if (reference.historical) uses.push("Previously submitted");
+      if (!uses.length) uses.push("Stored reference");
+      return `<li><button type="button" class="text-button" translate="no" data-resume-usage-job-id="${escapeHtml(reference.job_id)}">${escapeHtml(role)}</button>
+        <span>${uses.map((use) => `<span>${escapeHtml(use)}</span>`).join(" · ")}${Number.isFinite(Date.parse(reference.last_used_at)) ? " · " + escapeHtml(formatTime(reference.last_used_at)) : ""}</span></li>`;
+    }).join("")}</ul>
+  </details>`;
 }
 
 // Most actionable first. Unknown states rank with "not_digested", matching
@@ -423,7 +447,7 @@ function renderResumeLibrary() {
           </div>
           <div class="resume-library-record-footer">
             <div class="resume-library-record-summary">
-              <span>${escapeHtml(resumeUsageLabel(resume.usage))}</span>
+              <span>${escapeHtml(resumeUsageLabel(resume))}</span>
               <span>${availability}</span>
             </div>
             <div class="resume-library-record-actions">
@@ -446,6 +470,7 @@ function renderResumeLibrary() {
               ${deleteButton}
             </div>
           </div>
+          ${renderResumeReferences(resume)}
         </article>`;
     }).join("")
     : resumeLibraryEmptyState(recordsInVisibility.length);
@@ -696,7 +721,7 @@ async function deleteResumeLibraryVersion(resumeId) {
 }
 
 export function initResumeLibrary(deps = {}) {
-  ({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument } = deps);
+  ({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace } = deps);
   elements.resumeLibrarySearch.addEventListener("input", renderResumeLibrary);
   elements.resumeLibraryDigestFilter.addEventListener("change", () => {
     state.resumeLibraryDigestFilter = elements.resumeLibraryDigestFilter.value;
@@ -711,6 +736,11 @@ export function initResumeLibrary(deps = {}) {
   ));
   elements.resumeLibraryAddResumeButton.addEventListener("click", openApplicationResumeIntake);
   elements.resumeLibraryRecordList.addEventListener("click", async (event) => {
+    const usageJob = event.target.closest("[data-resume-usage-job-id]");
+    if (usageJob) {
+      await openSavedJobWorkspace?.(usageJob.dataset.resumeUsageJobId);
+      return;
+    }
     const actionButton = event.target.closest("[data-resume-library-action]");
     if (actionButton) {
       const action = actionButton.dataset.resumeLibraryAction;
