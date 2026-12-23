@@ -98,7 +98,7 @@ module.exports = {
     win32metadata: preparedMetadata.channel === "stable"
       ? { ProductName: installerIdentityForChannel("stable").productName }
       : undefined,
-    extraResource: [generatedResources, sidecarResources],
+    extraResource: [generatedResources, sidecarResources, path.join(desktopRoot, "diagnostics")],
     // Packager adds the platform extension; scripts/build_app_icon.py makes the .ico.
     icon: path.join(desktopRoot, "assets", "career-hub"),
     ignore: [
@@ -107,6 +107,7 @@ module.exports = {
       /^\/out(?:\/|$)/,
       /^\/\.generated(?:\/|$)/,
       /^\/scripts(?:\/|$)/,
+      /^\/diagnostics(?:\/|$)/,
       /^\/tests(?:\/|$)/,
     ],
     name: goPreview ? "career-hub-go-preview" : "career-hub",

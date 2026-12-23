@@ -155,3 +155,19 @@ host launch arguments or the saved setting's validation.
 Use separate worktrees for independent writers. Keep generated artifacts and
 synthetic fixtures outside
 tracked product resources; do not force-add ignored private files.
+
+
+### Save diagnostics when Career Hub cannot open
+
+Open the installed application folder's current `app-<version>` directory,
+then `resources\diagnostics`. Double-click **Save-CareerHub-Diagnostics.cmd**.
+It creates a dated text report on the Desktop and opens it for review. This
+works independently of the Career Hub executable and sidecar. The report
+contains Windows/runtime information, package hashes and the default Home's
+presence and format number. It does not read records, logs or credentials
+and does not transmit anything.
+
+For a local unpacked build, use the same entry in its `resources\diagnostics`
+folder. A maintainer can run the PowerShell script from source with
+`-PackageRoot` pointing to the unpacked package and `-OutputDirectory`
+pointing to an existing folder.

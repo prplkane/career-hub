@@ -10,6 +10,8 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- The Windows package includes a standalone, local diagnostic report tool for startup failures.
+
 - Experience, Projects and Education keep unsaved entries across navigation
   and warn before closing or refreshing with changes.
 - Material checks distinguish quantities from digits in names and multipliers.
