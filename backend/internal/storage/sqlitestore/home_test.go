@@ -58,6 +58,23 @@ func plainOnDisk(t *testing.T, path string) bool {
 func TestHomeEncryptionCoversDatabasesInsideTheHome(t *testing.T) {
 	home := filepath.Dir(ownedPath(t, "x"))
 	outside := ownedPath(t, "plain.sqlite3")
+
+	// This test simulates one process owning an encrypted Home. End that
+	// simulated process before t.TempDir removes its directory. A later test
+	// can otherwise reuse the removed folder's inode on Linux and be
+	// mistaken for the disabled Home. The production disabled-Home guard
+	// remains active throughout every assertion below.
+	t.Cleanup(func() {
+		homeEncryption.Lock()
+		defer homeEncryption.Unlock()
+		if homeEncryption.home != nil && !homeEncryption.disabled {
+			t.Error("test left an active Home encryption key")
+			return
+		}
+		homeEncryption.home = nil
+		homeEncryption.key = nil
+		homeEncryption.disabled = false
+	})
 	key := bytes.Repeat([]byte{0x5a}, DatabaseKeyBytes)
 	disable, err := EnableHomeEncryption(home, key)
 	if err != nil {
