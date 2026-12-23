@@ -2,14 +2,19 @@ package applications
 
 import (
 	"context"
-	"database/sql"
+	"os"
+	"path/filepath"
 	"testing"
 
-	_ "modernc.org/sqlite"
+	"careerhub.local/backend/internal/storage/sqlitestore"
 )
 
 func TestResumeApplicationReferences(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
+	path := filepath.Join(t.TempDir(), "synthetic.db")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlitestore.OpenReadWriteExisting(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
