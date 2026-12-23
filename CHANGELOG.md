@@ -12,6 +12,7 @@ change is called out under **Changed** with its migration path.
 
 - Experience, Projects and Education keep unsaved entries across navigation
   and warn before closing or refreshing with changes.
+- The Windows package includes a standalone, local diagnostic report tool for startup failures.
 - Material checks distinguish quantities from digits in names and multipliers.
   Turning off the resume summary also omits its evidence references.
 - Switching jobs while a draft loads keeps the new editor usable. Both editors
