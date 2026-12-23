@@ -94,6 +94,10 @@ card layout and can filter by digest state or sort by added date, name, or
 digest state. PDF, DOC, and RTF remain application materials but require a
 future parser before they can be digested.
 
+Open **Where used** on a Resume Version to see its distinct applications,
+including selected, submitted and previously submitted uses. Select a job to
+reopen its workspace. A referenced version remains protected from deletion.
+
 Resume Library management, guarded deletion of unused Resume Versions, and
 guarded approved-import cleanup are performed locally.
 

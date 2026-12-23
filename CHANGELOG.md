@@ -10,6 +10,8 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- Resume Library shows the applications that selected or submitted each version, including historical submissions after a correction.
+
 - Experience, Projects and Education keep unsaved entries across navigation
   and warn before closing or refreshing with changes.
 - The Windows package includes a standalone, local diagnostic report tool for startup failures.

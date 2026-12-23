@@ -2229,7 +2229,7 @@ async function ensureViewData(viewName, { force = false } = {}) {
       }
     }
   } else if (viewName === "resume-library") {
-    await loadResumeLibraryManagement({ force });
+    await loadResumeLibraryManagement({ force: true });
   } else if (viewName === "review" || (viewName === "intake"
     && elements.resumeIntentInputs.find((input) => input.checked)?.value !== "applications")) {
     await loadResumeCollections({ force });
@@ -2971,7 +2971,7 @@ async function initialize() {
     initProfile({ ensureViewData });
     initEducation();
     initIntakeReview({ loadResumeCollections, navigateToView, openSkillQuickAction });
-    initResumeLibrary({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument });
+    initResumeLibrary({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace });
     initApplicationMaterials({ closeApplicationDrawer, confirmReviewNavigation, coverLetterSummary, selectJob, switchView });
     initJobInstructions({ loadSelectedJobSource });
     initJobDigest({ hideJobEditForm });
