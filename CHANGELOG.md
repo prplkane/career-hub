@@ -18,6 +18,7 @@ change is called out under **Changed** with its migration path.
   can copy the native agent command and report the actual desktop save outcome.
 - On Windows, `npm run build:local` creates a Dev installer from uncommitted
   working files. The installer keeps updates disabled and uses the Dev Data Home.
+- Recently opened jobs and applications can be reopened from their respective workspaces during the current session.
 - Choosing another resume while an upload finishes keeps the new file's format notice.
 - When first-run setup finishes in the background, Profile keeps the result of a save already attempted.
 - Security updates to Go 1.27.5 and `golang.org/x/net` 0.64.0, including

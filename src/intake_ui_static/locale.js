@@ -521,6 +521,7 @@
     "Choose a job": "Выберите вакансию",
     "Selected JD": "Выбранное описание вакансии",
     "Selected job": "Выбранная вакансия",
+    "Recently opened": "Недавно открытые",
     "Refresh analysis": "Обновить анализ",
     "Analysis locked": "Анализ защищён",
     "Refresh the analysis from the saved posting.": "Обновить анализ по сохранённому объявлению.",
