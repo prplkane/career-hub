@@ -15,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"modernc.org/sqlite"
 )
 
 func ownedPath(t *testing.T, name string) string {
@@ -32,9 +30,10 @@ func createFixture(t *testing.T, path string) {
 	t.Helper()
 	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
 	if runtime.GOOS == "windows" {
-		u.Path = "/" + u.Path
+		u = &url.URL{Scheme: "file", Opaque: (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()}
 	}
-	db, err := sql.Open("sqlite", u.String())
+	u.RawQuery = driverQuery(url.Values{}).Encode()
+	db, err := sql.Open("sqlite3", u.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +46,7 @@ func createFixture(t *testing.T, path string) {
 func TestLocalURIIsEscapedAndCannotInjectOptions(t *testing.T) {
 	for _, name := range []string{"Données %?#.sqlite", "literal%2f.sqlite"} {
 		path := ownedPath(t, name)
-		dsn, err := readOnlyURI(path)
+		dsn, err := readOnlyURI(path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,25 +54,29 @@ func TestLocalURIIsEscapedAndCannotInjectOptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantPath := filepath.ToSlash(path)
+		gotPath, wantPath := u.Path, filepath.ToSlash(path)
 		if runtime.GOOS == "windows" {
-			wantPath = "/" + wantPath
+			// The driver needs the authority-less file:C:/... form on Windows.
+			gotPath, err = url.PathUnescape(u.Opaque)
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
-		if u.Host != "" || u.Fragment != "" || u.Path != wantPath || !reflect.DeepEqual(u.Query(), url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)", "query_only(1)"}}) {
+		if u.Host != "" || u.Fragment != "" || gotPath != wantPath || !reflect.DeepEqual(u.Query(), url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)", "query_only(1)"}, "_timefmt": {"sqlite"}}) {
 			t.Fatalf("incorrect URI structure: %#v", u)
 		}
-		if runtime.GOOS == "windows" && !strings.HasPrefix(dsn, "file:///") {
+		if runtime.GOOS == "windows" && !strings.HasPrefix(dsn, "file:"+string(path[0])+":/") {
 			t.Fatal("Windows URI lacks local drive form")
 		}
 	}
 	for _, path := range []string{"", ".", "relative.sqlite", "file:///injected.sqlite", "//server/share/file", `\\server\share\file`, `\\?\C:\file`, `\\.\pipe\file`, ownedPath(t, "nul") + "\x00", ownedPath(t, "utf8") + "\xff"} {
-		if _, err := readOnlyURI(path); !errors.Is(err, ErrInvalidPath) {
+		if _, err := readOnlyURI(path, nil); !errors.Is(err, ErrInvalidPath) {
 			t.Errorf("nonlocal/invalid syntax accepted")
 		}
 	}
 	if runtime.GOOS == "windows" {
 		for _, path := range []string{`C:relative`, `\rooted`, `/rooted`, `C:\safe\CON.db`, `C:\safe\aux .db`, `C:\safe\COM¹`, `C:\safe\db:stream`} {
-			if _, err := readOnlyURI(path); !errors.Is(err, ErrInvalidPath) {
+			if _, err := readOnlyURI(path, nil); !errors.Is(err, ErrInvalidPath) {
 				t.Error("drive-relative/rooted path accepted")
 			}
 		}
@@ -130,8 +133,7 @@ func TestExistingTypedReadsAndReadOnlyOnReconnection(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = db.ExecContext(ctx, "INSERT INTO sample(id) VALUES (2)")
-		var sqliteErr *sqlite.Error
-		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 8 {
+		if code, ok := PrimaryCode(err); !ok || code != 8 {
 			t.Fatalf("mode=ro not effective: %v", err)
 		}
 		cancel()
@@ -155,8 +157,7 @@ func TestExistingTypedReadsAndReadOnlyOnReconnection(t *testing.T) {
 func TestMissingNeverCreatesAndErrorsAreWrapped(t *testing.T) {
 	path := ownedPath(t, "private-marker.sqlite")
 	db, err := OpenReadOnly(context.Background(), path)
-	var sqliteErr *sqlite.Error
-	if db != nil || err == nil || err.Error() != "SQLite pilot open failed" || !errors.As(err, &sqliteErr) {
+	if _, coded := PrimaryCode(err); db != nil || err == nil || err.Error() != "SQLite pilot open failed" || !coded {
 		t.Fatalf("missing error not preserved safely: %v", err)
 	}
 	if _, err = os.Stat(path); !errors.Is(err, os.ErrNotExist) {
@@ -193,8 +194,7 @@ func TestCorruptDatabaseOpensBeforeSchemaReadFails(t *testing.T) {
 	}
 	var version int
 	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
-	var sqliteErr *sqlite.Error
-	if !errors.As(err, &sqliteErr) || sqliteErr.Code() != 26 {
+	if code, ok := PrimaryCode(err); !ok || code != 26 {
 		t.Fatalf("schema read did not report SQLite NOTADB: %v", err)
 	}
 	if err = db.Close(); err != nil {
@@ -251,7 +251,7 @@ func TestNativeBuildFingerprint(t *testing.T) {
 	if err = db.QueryRowContext(ctx, "SELECT sqlite_version(),sqlite_source_id()").Scan(&version, &source); err != nil {
 		t.Fatal(err)
 	}
-	if version != "3.53.4" {
+	if version != "3.54.1" {
 		t.Fatalf("unexpected SQLite version %s", version)
 	}
 	rows, err := db.QueryContext(ctx, "PRAGMA compile_options")

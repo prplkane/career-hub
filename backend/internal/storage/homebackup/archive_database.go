@@ -73,11 +73,11 @@ func validateArchiveDatabase(s payloadSource, dataRoot, snapshot string, expecte
 		}
 	}
 	var normalized []File
-	problem = withDatabaseSnapshotFrom(s.ctx, dataRoot, snapshot, snapshot+"/.physical/"+databasePath, func(root *runtimepaths.Root, database *databaseSnapshot) *Error {
+	problem = withDatabaseSnapshotFrom(s.ctx, dataRoot, snapshot, snapshot+"/.physical/"+databasePath, s.vault, func(root *runtimepaths.Root, database *databaseSnapshot) *Error {
 		if database == nil {
 			return failure("BACKUP_DATABASE_VERIFY_FAILED")
 		}
-		copy := payloadSource{ctx: s.ctx, root: root, prefix: snapshot + "/", files: map[string]File{databasePath: database.File}}
+		copy := payloadSource{ctx: s.ctx, root: root, prefix: snapshot + "/", files: map[string]File{databasePath: database.File}, vault: s.vault}
 		normalized = []File{database.File}
 		var q *Error
 		version, count, q = validatePayloadDatabaseFrom(s, copy, dataRoot, expected)

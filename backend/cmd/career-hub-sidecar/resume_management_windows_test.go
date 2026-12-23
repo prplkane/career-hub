@@ -29,7 +29,7 @@ import (
 	"careerhub.local/backend/internal/storage/datahome"
 	"careerhub.local/backend/internal/storage/datahome/privacy"
 	"careerhub.local/backend/internal/storage/runtimepaths"
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 type resumeManagementHTTPFixture struct{ Root, Resources, Mode string }
@@ -40,7 +40,7 @@ func resumeManagementSQL(t *testing.T, root string) {
 	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		t.Fatal(e)
 	}
-	db, e := sql.Open("sqlite", path)
+	db, e := sql.Open("sqlite3", path)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -144,7 +144,7 @@ func prepareResumeDigestHTTPFixture(t *testing.T, data string) {
 		t.Fatal("resume source fixture unavailable")
 	}
 	sum := sha256.Sum256(source)
-	db, e := sql.Open("sqlite", filepath.Join(data, "applications", "career_hub.sqlite3"))
+	db, e := sql.Open("sqlite3", filepath.Join(data, "applications", "career_hub.sqlite3"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -225,7 +225,7 @@ func TestResumeManagementRealHTTP(t *testing.T) {
 				}
 			}
 			if mode == "sql_schema_corrupt" {
-				db, e := sql.Open("sqlite", filepath.Join(data, "applications", "career_hub.sqlite3"))
+				db, e := sql.Open("sqlite3", filepath.Join(data, "applications", "career_hub.sqlite3"))
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -237,7 +237,7 @@ func TestResumeManagementRealHTTP(t *testing.T) {
 				}
 			}
 			if mode == "sql_value_unsupported" {
-				db, e := sql.Open("sqlite", filepath.Join(data, "applications", "career_hub.sqlite3"))
+				db, e := sql.Open("sqlite3", filepath.Join(data, "applications", "career_hub.sqlite3"))
 				if e != nil {
 					t.Fatal(e)
 				}

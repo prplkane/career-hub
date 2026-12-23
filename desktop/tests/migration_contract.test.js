@@ -68,7 +68,10 @@ test("new-job recovery keeps host authority and advances one reviewed step", () 
     preload,
     /advanceDataHomeRecovery: \(request\) =>\s*ipcRenderer\.invoke\("career-hub:advance-data-home-recovery", request\)/,
   );
-  assert.match(loading, /advanceDataHomeRecovery\(recoveryKind === "restore" \? \{ confirmWritersStopped: true \} : undefined\)/);
+  // Only restore and encryption recovery carry the owner's confirmations;
+  // every other kind sends no request.
+  assert.match(loading, /const request = recoveryKind === "restore" \? \{ confirmWritersStopped: true \}\s*: recoveryKind === "encryption" \? \{ confirmWritersStopped: true, \.\.\.\(dropOffered \? \{ confirmDropOlderLogLines: true \} : \{\}\) \}\s*: undefined;/);
+  assert.match(loading, /advanceDataHomeRecovery\(request\)/);
   assert.match(flow, /Object\.keys\(request\)\.length !== 1 \|\| request\.confirmWritersStopped !== true/);
   assert.match(flow, /confirm_plan: reviewed\.planId/);
   assert.match(flow, /const next = await this\._requestPlan\(\)/);
@@ -85,7 +88,10 @@ test("email recovery uses the same trusted loading-page guards and no renderer a
   assert.match(main, /startupPromise !== null/);
   assert.match(main, /supervisor\.ownsChild/);
   assert.match(preload, /advanceDataHomeRecovery: \(request\) =>/);
-  assert.match(loading, /advanceDataHomeRecovery\(recoveryKind === "restore" \? \{ confirmWritersStopped: true \} : undefined\)/);
+  // Only restore and encryption recovery carry the owner's confirmations;
+  // every other kind sends no request.
+  assert.match(loading, /const request = recoveryKind === "restore" \? \{ confirmWritersStopped: true \}\s*: recoveryKind === "encryption" \? \{ confirmWritersStopped: true, \.\.\.\(dropOffered \? \{ confirmDropOlderLogLines: true \} : \{\}\) \}\s*: undefined;/);
+  assert.match(loading, /advanceDataHomeRecovery\(request\)/);
   assert.match(flow, /SIDECAR_CAPABILITIES\.EMAIL_CREDENTIAL_RECOVERY_V1/);
   assert.match(flow, /command: "data_home_recovery_inspect"/);
   assert.match(flow, /command: "email_credential_recover"/);

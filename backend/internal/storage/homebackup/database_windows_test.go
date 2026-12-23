@@ -5,7 +5,6 @@ package homebackup
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,7 +15,6 @@ import (
 	"careerhub.local/backend/internal/applications"
 	"careerhub.local/backend/internal/storage/runtimepaths"
 	"careerhub.local/backend/internal/storage/sqlitestore"
-	"modernc.org/sqlite"
 )
 
 func TestDatabaseSnapshotNative(t *testing.T) {
@@ -120,7 +118,7 @@ func TestDatabaseSnapshotHelper(t *testing.T) {
 		}
 	}
 	called := false
-	p := withDatabaseSnapshot(ctx, dir, syntheticSnapshot, func(root *runtimepaths.Root, snapshot *databaseSnapshot) *Error {
+	p := withDatabaseSnapshot(ctx, dir, syntheticSnapshot, nil, func(root *runtimepaths.Root, snapshot *databaseSnapshot) *Error {
 		called = true
 		if scenario == "absent" {
 			if snapshot != nil {
@@ -149,8 +147,7 @@ func TestDatabaseSnapshotHelper(t *testing.T) {
 		if _, err = live.ExecContext(ctx, "PRAGMA busy_timeout=1; INSERT INTO fixture VALUES ('must not commit')"); err == nil {
 			t.Fatal("source writer was not reserved through consumer")
 		} else {
-			var sqliteErr *sqlite.Error
-			if !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 {
+			if code, ok := sqlitestore.PrimaryCode(err); !ok || code != 5 {
 				t.Fatal("expected SQLITE_BUSY", err)
 			}
 		}

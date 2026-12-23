@@ -107,7 +107,7 @@ func TestRestoreOwnerHelper(t *testing.T) {
 		if inspectRecovered {
 			// Journal removal is the commit boundary even if the previous process
 			// exited before returning its result. A new rollback must not replay.
-			refused, p := RecoverOwned(ctx, RecoverRequest{dir, "stable", true}, backend)
+			refused, p := RecoverOwned(ctx, RecoverRequest{DataRoot: dir, Channel: "stable", ConfirmWritersStopped: true}, backend)
 			if p == nil || p.Code != "BACKUP_RESTORE_RECOVERY_REQUIRED" || refused.Finish.Complete {
 				t.Fatal("committed rollback replayed", refused, p)
 			}
@@ -131,7 +131,7 @@ func TestRestoreOwnerHelper(t *testing.T) {
 			ops.checkpoint, ops.finish.checkpoint = stop, stop
 			ops.roots.afterMove = func(_ int, _ restoreRootMove) *Error { return stop("after_move") }
 			var p *Error
-			result, p = recoverOwned(ctx, RecoverRequest{dir, "stable", true}, backend, ops)
+			result, p = recoverOwned(ctx, RecoverRequest{DataRoot: dir, Channel: "stable", ConfirmWritersStopped: true}, backend, ops)
 			if recoveryCrash || p != nil || !result.Finish.Complete || result.Finish.JournalRemoval != restoreRemoved {
 				t.Fatal("recovery failed or missed crash boundary", result, p)
 			}
@@ -289,7 +289,7 @@ func TestRestoreOwnerHelper(t *testing.T) {
 		}
 		return nil
 	}
-	result, problem := restoreOwned(ctx, RestoreRequest{dir, "stable", "backups/input.zip", mode != "no-confirm"}, backend, ops)
+	result, problem := restoreOwned(ctx, RestoreRequest{DataRoot: dir, Channel: "stable", ArchiveRelativePath: "backups/input.zip", ConfirmWritersStopped: mode != "no-confirm"}, backend, ops)
 	want := mode == "normal" || mode == "wal" || mode == "encrypted" || mode == "empty" || mode == "archive-wal" || mode == "archive-empty"
 	if (problem == nil) != want {
 		t.Fatal(mode, result, problem)
@@ -363,7 +363,7 @@ func TestRestoreOwnerHelper(t *testing.T) {
 			if rollbackCleanupFault {
 				fault := strings.TrimPrefix(mode, "rollback-cleanup-")
 				before := validationFixtureFiles(t, dir, nil)
-				recovered, p := recoverOwned(ctx, RecoverRequest{dir, "stable", true}, backend, restoreOperations{newID: newBackupID, cleanup: restoreCleanupFaultOperations(t, dir, fault)})
+				recovered, p := recoverOwned(ctx, RecoverRequest{DataRoot: dir, Channel: "stable", ConfirmWritersStopped: true}, backend, restoreOperations{newID: newBackupID, cleanup: restoreCleanupFaultOperations(t, dir, fault)})
 				assertRestoreCleanupFault(t, dir, fault, recovered, p, true)
 				after := validationFixtureFiles(t, dir, nil)
 				for name, raw := range before {
@@ -376,7 +376,7 @@ func TestRestoreOwnerHelper(t *testing.T) {
 				}
 				return
 			}
-			recovered, p := RecoverOwned(ctx, RecoverRequest{dir, "stable", true}, backend)
+			recovered, p := RecoverOwned(ctx, RecoverRequest{DataRoot: dir, Channel: "stable", ConfirmWritersStopped: true}, backend)
 			if mode == "recover-missing-key" {
 				if p == nil || p.Code != "BACKUP_DOCUMENT_KEY_UNAVAILABLE" || recovered.Finish.JournalRemoval != restoreNotRemoved {
 					t.Fatal("recovery bypassed missing key", recovered, p)

@@ -3,6 +3,7 @@ package keys
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -168,6 +169,35 @@ func (m *Manager) LoadKey(homeID, keyID string) ([]byte, error) {
 		return nil, &Error{Code: CodeKeyInvalid}
 	}
 	return bytes.Clone(key), nil
+}
+
+// Import stores a document key carried by an encrypted backup, so a Home
+// restored on another PC can open its documents. A key already stored with the
+// same bytes is left alone; a different key under the same id is never
+// overwritten: it returns CodeKeyConflict. created reports whether this call
+// wrote the key.
+func (m *Manager) Import(homeID, keyID string, key []byte) (created bool, err error) {
+	if len(key) != KeyBytes {
+		return false, &Error{Code: CodeKeyInvalid}
+	}
+	target, err := m.target(homeID, keyID)
+	if err != nil {
+		return false, err
+	}
+	existing, found, err := m.backend.Read(target)
+	if err != nil {
+		return false, operationError("read", err)
+	}
+	if found {
+		if subtle.ConstantTimeCompare(existing, key) != 1 {
+			return false, &Error{Code: CodeKeyConflict}
+		}
+		return false, nil
+	}
+	if err := m.backend.Write(target, bytes.Clone(key)); err != nil {
+		return false, operationError("write", err)
+	}
+	return true, nil
 }
 
 // DiscardUnpublished is only for an explicitly known, never-published key. It

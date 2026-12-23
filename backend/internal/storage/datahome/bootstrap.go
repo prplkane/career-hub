@@ -61,13 +61,25 @@ func validChannel(channel string) bool {
 
 // MarkerBytes matches data_home_marker_bytes, including sorted keys and final LF.
 func MarkerBytes(channel, id string) ([]byte, *Error) {
+	return MarkerBytesFor(channel, id, 2)
+}
+
+// KnownFormat reports whether format is a current Home format: 2 (plain) or
+// EncryptedFormatVersion.
+func KnownFormat(format int) bool {
+	return format == 2 || format == EncryptedFormatVersion
+}
+
+// MarkerBytesFor returns the marker of a plain (format 2) or encrypted
+// (EncryptedFormatVersion) Home.
+func MarkerBytesFor(channel, id string, format int) ([]byte, *Error) {
 	if !validChannel(channel) {
 		return nil, fail("INVALID_CHANNEL")
 	}
-	if !validHomeID(id) {
+	if !validHomeID(id) || !KnownFormat(format) {
 		return nil, fail("INVALID_DATA_HOME")
 	}
-	return []byte(fmt.Sprintf("{\"application\":\"CareerHub\",\"channel\":%q,\"data_home_id\":%q,\"format_version\":2}\n", channel, id)), nil
+	return []byte(fmt.Sprintf("{\"application\":\"CareerHub\",\"channel\":%q,\"data_home_id\":%q,\"format_version\":%d}\n", channel, id, format)), nil
 }
 
 func newHomeID() (string, error) {

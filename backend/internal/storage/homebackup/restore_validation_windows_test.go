@@ -203,7 +203,7 @@ func TestRestoreValidationHelper(t *testing.T) {
 			}
 		}
 	}
-	result, problem := validateRestoreCopyWith(ctx, dir, syntheticSnapshot, *home, backend, mutate)
+	result, problem := validateRestoreCopyWith(ctx, dir, syntheticSnapshot, *home, backend, nil, mutate)
 	if mode != "drift" && mode != "same-size-drift" && !reflect.DeepEqual(before, readActive()) {
 		t.Fatal("validation altered active source")
 	}
@@ -261,6 +261,10 @@ func TestRestoreValidationHelper(t *testing.T) {
 }
 
 func writeRestoreValidationDocument(t *testing.T, write func(string, []byte)) {
+	writeRestoreValidationDocumentContent(t, write, []byte("synthetic encrypted document"))
+}
+
+func writeRestoreValidationDocumentContent(t *testing.T, write func(string, []byte), plain []byte) {
 	t.Helper()
 	keyID, docID := "key_"+strings.Repeat("a", 32), "doc_"+strings.Repeat("b", 32)
 	key := bytes.Repeat([]byte{7}, 32)
@@ -270,7 +274,6 @@ func writeRestoreValidationDocument(t *testing.T, write func(string, []byte)) {
 		t.Fatal(err)
 	}
 	write("documents/key_state.json", raw)
-	plain := []byte("synthetic encrypted document")
 	blob, err := envelope.Encrypt(plain, key, envelope.Context{DataHomeID: testHomeID, KeyID: keyID, Purpose: "blob", ObjectID: docID})
 	if err != nil {
 		t.Fatal(err)

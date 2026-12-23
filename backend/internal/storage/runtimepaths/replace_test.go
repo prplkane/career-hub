@@ -110,11 +110,16 @@ func TestReplaceStageFaultsDoNotCommit(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir, root := replacementFixture(t)
-			committed, problem := root.replaceFile("catalog/terms.yaml", []byte("old\x00\xff"), []byte("replacement"), test.ops)
+			committed, problem := replaceTerms(root, []byte("replacement"), test.ops)
 			assertReplaceError(t, committed, problem, false, test.code)
 			assertReplacementState(t, dir, "old\x00\xff")
 		})
 	}
+}
+
+// replaceTerms replaces the fixture's catalog/terms.yaml through the seams.
+func replaceTerms(root *Root, replacement []byte, ops replaceOperations) (bool, *Error) {
+	return root.replaceFile("catalog/terms.yaml", replaceExpectation{content: []byte("old\x00\xff")}, replacement, MaxReadBytes, MaxReadBytes, ops)
 }
 
 func TestReplaceRechecksExpectedAfterStaging(t *testing.T) {
@@ -125,7 +130,7 @@ func TestReplaceRechecksExpectedAfterStaging(t *testing.T) {
 		}
 		return os.WriteFile(filepath.Join(dir, "catalog", "terms.yaml"), []byte("external update"), 0600)
 	}}
-	committed, problem := root.replaceFile("catalog/terms.yaml", []byte("old\x00\xff"), []byte("must not overwrite"), ops)
+	committed, problem := replaceTerms(root, []byte("must not overwrite"), ops)
 	assertReplaceError(t, committed, problem, false, "FILE_CONFLICT")
 	assertReplacementState(t, dir, "external update")
 }
@@ -139,7 +144,7 @@ func TestReplaceRechecksMovedParentAndCleansRetainedStage(t *testing.T) {
 		}
 		return os.Rename(original, moved)
 	}}
-	committed, problem := root.replaceFile("catalog/terms.yaml", []byte("old\x00\xff"), []byte("must not overwrite"), ops)
+	committed, problem := replaceTerms(root, []byte("must not overwrite"), ops)
 	assertReplaceError(t, committed, problem, false, "PATH_CHANGED")
 	if err := os.Rename(moved, original); err != nil {
 		t.Fatal("cannot restore synthetic moved parent after handles were released")
@@ -164,7 +169,7 @@ func TestReplacePostCommitFailuresRemainCommitted(t *testing.T) {
 				}
 				return os.WriteFile(filepath.Join(dir, "catalog", "terms.yaml"), []byte(wantBytes), 0600)
 			}}
-			committed, problem := root.replaceFile("catalog/terms.yaml", []byte("old\x00\xff"), []byte("replacement"), ops)
+			committed, problem := replaceTerms(root, []byte("replacement"), ops)
 			assertReplaceError(t, committed, problem, true, wantCode)
 			assertReplacementState(t, dir, wantBytes)
 		})

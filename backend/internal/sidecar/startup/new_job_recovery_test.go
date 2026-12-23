@@ -18,6 +18,7 @@ func TestRequireNewJobRecoveryClassification(t *testing.T) {
 		{"none", &datahome.RecoveryClassification{Cardinality: datahome.RecoveryNone, Marker: datahome.RecoveryMarkerInitialized}, "DATA_HOME_RECOVERY_NOT_REQUIRED"},
 		{"multiple", &datahome.RecoveryClassification{Cardinality: datahome.RecoveryMultiple, Marker: datahome.RecoveryMarkerInitialized}, "DATA_HOME_RECOVERY_AMBIGUOUS"},
 		{"unsupported", &datahome.RecoveryClassification{Cardinality: datahome.RecoverySingle, Kind: datahome.RecoveryResume, Marker: datahome.RecoveryMarkerInitialized}, "DATA_HOME_RECOVERY_KIND_UNSUPPORTED"},
+		{"encryption", &datahome.RecoveryClassification{Cardinality: datahome.RecoverySingle, Kind: datahome.RecoveryEncryption, Marker: datahome.RecoveryMarkerInitialized}, "DATA_HOME_RECOVERY_KIND_UNSUPPORTED"},
 		{"new job", &datahome.RecoveryClassification{Cardinality: datahome.RecoverySingle, Kind: datahome.RecoveryNewJob, Marker: datahome.RecoveryMarkerInitialized}, ""},
 	}
 	for _, test := range tests {

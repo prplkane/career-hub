@@ -10,6 +10,7 @@ import (
 	"careerhub.local/backend/internal/storage/datahome"
 	"careerhub.local/backend/internal/storage/documentmigration"
 	"careerhub.local/backend/internal/storage/documents/keys"
+	"careerhub.local/backend/internal/storage/homevault"
 	"careerhub.local/backend/internal/storage/runtimepaths"
 	"careerhub.local/backend/internal/storage/secretstore"
 )
@@ -30,16 +31,21 @@ type processDependencies struct {
 	inspect      inspectRecovery
 	backup       executeBackupCreate
 	restore      executeBackupRestore
+	encryption   executeEncryption
+	// unlock prepares an encrypted Data Home before any command opens it.
+	unlock func(dataRoot, channel string)
 }
 
 func defaultProcessDependencies() processDependencies {
 	return processDependencies{
-		clock:    time.Now,
-		approval: startup.RecoverApprovalForProcess,
-		email:    startup.RecoverEmailCredentialForProcess,
-		inspect:  startup.InspectRecoveryForProcess,
-		backup:   startup.CreateBackupForProcess,
-		restore:  startup.RunBackupRestoreForProcess,
+		clock:      time.Now,
+		unlock:     unlockForProcess,
+		approval:   startup.RecoverApprovalForProcess,
+		email:      startup.RecoverEmailCredentialForProcess,
+		inspect:    startup.InspectRecoveryForProcess,
+		backup:     startup.CreateBackupForProcess,
+		restore:    startup.RunBackupRestoreForProcess,
+		encryption: startup.RunEncryptionForProcess,
 		openRecovery: func(ctx context.Context, start protocol.StartRecord) (recoveryWorkspace, error) {
 			return startup.OpenNewJobRecoveryForProcess(ctx, start)
 		},
@@ -49,6 +55,14 @@ func defaultProcessDependencies() processDependencies {
 			})
 		},
 	}
+}
+
+// unlockForProcess unlocks an encrypted Data Home for this maintenance child.
+// Its outcome is not reported here: each command's own Data Home admission
+// refuses an encrypted Home that stayed locked (DATA_HOME_LOCKED) and keeps
+// its existing error for every other input.
+func unlockForProcess(dataRoot, channel string) {
+	_ = homevault.UnlockForProcess(dataRoot, channel)
 }
 
 // Run owns one maintenance child's two pipe endpoints. It consumes one bounded
@@ -102,6 +116,14 @@ func executeMaintenancePayload(ctx context.Context, payload map[string]any,
 	command, ok := payload["command"].(string)
 	if !ok {
 		return nil, "SIDECAR_COMMAND_UNSUPPORTED", 3
+	}
+	dataRoot, rootOK := payload["data_root"].(string)
+	channel, channelOK := payload["channel"].(string)
+	if rootOK && channelOK && dependencies.unlock != nil {
+		dependencies.unlock(dataRoot, channel)
+	}
+	if protocol.IsEncryptionCommand(command) {
+		return executeEncryptionPayload(ctx, payload, dependencies.encryption)
 	}
 	switch command {
 	case protocol.BackupCreateCommand:
@@ -189,6 +211,7 @@ func admitDocumentRecoveryKind(root documentRecoveryInventory, command string) s
 		datahome.NewJobRecoveryPath,
 		datahome.EmailCredentialRecoveryPath,
 		datahome.ApprovalRecoveryPath,
+		datahome.EncryptionRecoveryPath,
 	}
 	presentCount := 0
 	documentPresent := false

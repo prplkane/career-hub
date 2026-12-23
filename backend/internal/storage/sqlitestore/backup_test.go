@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -21,13 +22,42 @@ func TestExistingWriteConnectionNeverCreatesMissingDatabase(t *testing.T) {
 }
 
 func TestBackupWithReservedWriterPreservesWALAndBlocksOtherWriters(t *testing.T) {
-	for _, mode := range []string{"DELETE", "WAL"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		for _, mode := range []string{"DELETE", "WAL"} {
+			name := mode
+			if encrypted {
+				name = "encrypted-" + mode
+			}
+			t.Run(name, func(t *testing.T) { reservedWriterBackup(t, mode, encrypted) })
+		}
+	}
+}
+
+// reservedWriterBackup backs up a database whose writer holds BEGIN IMMEDIATE
+// and whose last commit may be only in the WAL. Encrypted runs use encrypted
+// connections and an encrypted destination throughout.
+func reservedWriterBackup(t *testing.T, mode string, encrypted bool) {
+	{
+		{
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			path := ownedPath(t, "source.sqlite")
-			createFixture(t, path)
-			writer, err := OpenReadWriteExisting(ctx, path)
+			openRW, openRO := OpenReadWriteExisting, OpenReadOnly
+			backupInto := BackupIntoEmpty
+			if encrypted {
+				key, _ := newDatabaseKey(t)
+				encryptedCopy(t, ctx, path, key)
+				openRW = func(ctx context.Context, p string) (*sql.DB, error) {
+					return OpenReadWriteExistingEncrypted(ctx, p, key)
+				}
+				openRO = func(ctx context.Context, p string) (*sql.DB, error) { return OpenReadOnlyEncrypted(ctx, p, key) }
+				backupInto = func(ctx context.Context, c *sql.Conn, d string) error {
+					return BackupIntoEmptyEncrypted(ctx, c, d, key)
+				}
+			} else {
+				createFixture(t, path)
+			}
+			writer, err := openRW(ctx, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -46,7 +76,7 @@ func TestBackupWithReservedWriterPreservesWALAndBlocksOtherWriters(t *testing.T)
 				t.Fatal(err)
 			}
 			defer tx.Rollback()
-			reader, err := OpenReadOnly(ctx, path)
+			reader, err := openRO(ctx, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,10 +90,10 @@ func TestBackupWithReservedWriterPreservesWALAndBlocksOtherWriters(t *testing.T)
 			if err := os.WriteFile(destination, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if err := BackupIntoEmpty(ctx, readConn, destination); err != nil {
+			if err := backupInto(ctx, readConn, destination); err != nil {
 				t.Fatalf("reserved writer + separate backup: %v; cause %v", err, errors.Unwrap(err))
 			}
-			competing, err := OpenReadWriteExisting(ctx, path)
+			competing, err := openRW(ctx, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +104,7 @@ func TestBackupWithReservedWriterPreservesWALAndBlocksOtherWriters(t *testing.T)
 			if err := competing.Close(); err != nil {
 				t.Fatal(err)
 			}
-			backup, err := OpenReadOnly(ctx, destination)
+			backup, err := openRO(ctx, destination)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +135,13 @@ func TestBackupWithReservedWriterPreservesWALAndBlocksOtherWriters(t *testing.T)
 			if err := tx.Rollback(); err != nil {
 				t.Fatal(err)
 			}
-		})
+			if encrypted {
+				assertNoPlaintext(t, destination+".closed")
+				if mode == "WAL" {
+					assertNoPlaintext(t, path+"-wal")
+				}
+			}
+		}
 	}
 }
 

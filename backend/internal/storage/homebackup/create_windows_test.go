@@ -71,7 +71,7 @@ func TestCreateOwnedHelper(t *testing.T) {
 	// These exclusions must never become archive members.
 	write("secrets/synthetic.txt", []byte("excluded synthetic key material"))
 	request := CreateRequest{DataRoot: dir, Channel: "stable", ArchiveRelativePath: "backups/nested/created.zip", ConfirmWritersStopped: true}
-	ops := createOperations{newID: func() (string, error) { return strings.Repeat("c", 32), nil }, publish: PublishSnapshot}
+	ops := createOperations{newID: func() (string, error) { return strings.Repeat("c", 32), nil }, publish: publishSnapshot}
 	backend := &syntheticValidationKeys{t: t, missing: scenario == "partial-missing-key"}
 	if scenario == "default" {
 		request.ArchiveRelativePath = ""
@@ -132,9 +132,9 @@ func TestCreateOwnedHelper(t *testing.T) {
 		ops.afterValidation = func() { write(datahome.EmailCredentialRecoveryPath, []byte("synthetic intent")) }
 	}
 	if scenario == "archive-other" {
-		ops.publish = func(ctx context.Context, root *runtimepaths.Root, stage, target string, manifest Manifest) (runtimepaths.StreamPublication, *Error) {
+		ops.publish = func(ctx context.Context, root *runtimepaths.Root, stage, target string, manifest Manifest, seal *archiveSeal) (runtimepaths.StreamPublication, *Error) {
 			manifest.Files = manifest.Files[:1]
-			return PublishSnapshot(ctx, root, stage, target, manifest)
+			return publishSnapshot(ctx, root, stage, target, manifest, seal)
 		}
 	}
 	if strings.HasPrefix(scenario, "cleanup-") {
@@ -176,7 +176,7 @@ func TestCreateOwnedHelper(t *testing.T) {
 		}
 	}
 	if scenario == "race" || scenario == "committed-error" || scenario == "unknown" || scenario == "close-after-publish" || scenario == "cancel-after-publish" || scenario == "recovery-after-publish" {
-		ops.publish = func(ctx context.Context, root *runtimepaths.Root, stage, target string, manifest Manifest) (runtimepaths.StreamPublication, *Error) {
+		ops.publish = func(ctx context.Context, root *runtimepaths.Root, stage, target string, manifest Manifest, seal *archiveSeal) (runtimepaths.StreamPublication, *Error) {
 			if scenario == "race" {
 				write(target, []byte("preserve racing archive"))
 			}
@@ -185,7 +185,7 @@ func TestCreateOwnedHelper(t *testing.T) {
 				// rename fault coverage lives in runtimepaths' native stream tests.
 				return runtimepaths.StreamPublication{Outcome: runtimepaths.FilePublicationUnknown, CleanupConfirmed: false}, failure("BACKUP_PUBLICATION_FAILED")
 			}
-			facts, p := PublishSnapshot(ctx, root, stage, target, manifest)
+			facts, p := publishSnapshot(ctx, root, stage, target, manifest, seal)
 			if p != nil {
 				return facts, p
 			}

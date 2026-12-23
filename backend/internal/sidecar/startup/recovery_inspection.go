@@ -45,7 +45,8 @@ func InspectRecoveryForProcess(ctx context.Context, start protocol.StartRecord) 
 		return "", fail("DATA_HOME_STARTUP_CANCELLED")
 	}
 	switch classification.Kind {
-	case datahome.RecoveryNewJob, datahome.RecoveryEmailCredential, datahome.RecoveryRestore:
+	// An interrupted encryption is finished by data_home_encryption_recover.
+	case datahome.RecoveryNewJob, datahome.RecoveryEmailCredential, datahome.RecoveryRestore, datahome.RecoveryEncryption:
 		return classification.Kind, nil
 	default:
 		return "", fail("DATA_HOME_RECOVERY_KIND_UNSUPPORTED")

@@ -4,16 +4,23 @@
     <meta charset="utf-8">
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
     >
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Career Hub</title>
+    <script src="loading-theme.js"></script>
+    <link rel="stylesheet" href="tokens.css">
     <link rel="stylesheet" href="loading.css">
     <script src="loading.js" defer></script>
   </head>
   <body>
     <main class="startup-card" aria-labelledby="startup-title">
-      <p class="eyebrow">CAREER HUB</p>
+      <header class="startup-chrome">
+        <img class="startup-logo" src="logo.svg" alt="" width="32" height="32">
+        <span class="startup-wordmark">CAREER HUB</span>
+        <span id="startup-mode" class="startup-mode">STARTUP</span>
+      </header>
+      <div class="startup-body">
       <h1 id="startup-title">Preparing your local workspace</h1>
       <p id="startup-message" class="message" role="status" aria-live="polite">
         Starting the private local service…
@@ -24,8 +31,60 @@
         <progress id="backup-progress" aria-label="Creating and verifying the backup" hidden></progress>
         <p id="backup-detail" class="message"></p>
         <code id="backup-path" hidden></code>
-        <p class="message">Interrupted operations may leave temporary copies in your Data Home. Encrypted documents still require existing local keys; the ZIP alone is not a portable recovery kit.</p>
+        <p class="message">Interrupted operations may leave temporary copies in your Data Home. An encrypted workspace’s verified ZIP can be restored with the recovery key. A plain workspace’s saved documents still require its existing local keys.</p>
+        <p class="message">Keep a copy of the verified encrypted ZIP outside this PC and store the recovery key separately.</p>
         <button id="backup-return" type="button" hidden>Return to Career Hub</button>
+      </section>
+      <section id="encryption-panel" aria-labelledby="encryption-heading" hidden>
+        <h2 id="encryption-heading">Encryption status</h2>
+        <progress id="encryption-progress" aria-label="Encrypting the workspace" hidden></progress>
+        <p id="encryption-detail" class="message"></p>
+        <div id="encryption-key-panel" hidden>
+          <p class="message">Your recovery key unlocks an encrypted backup on a new PC. Career Hub shows it only once. If you lose both your Windows account key and this recovery key, your encrypted data is unrecoverable.</p>
+          <code id="encryption-key" aria-label="Recovery key, nine groups of four characters"></code>
+          <p class="message">Write it on paper or save it in a password manager outside this PC. After encryption, create a verified encrypted backup and keep a separate copy outside this PC.</p>
+          <label id="encryption-key-confirmation">
+            <input id="encryption-key-saved" type="checkbox">
+            <span>I saved my recovery key somewhere safe, outside this PC.</span>
+          </label>
+          <div class="encryption-actions">
+            <button id="encryption-confirm" type="button" disabled>Encrypt workspace</button>
+            <button id="encryption-cancel" type="button" class="secondary">Cancel</button>
+          </div>
+        </div>
+        <div id="adopt-key-panel" hidden>
+          <div id="adopt-key-entry">
+            <p class="message">Type the recovery key you saved when you encrypted the workspace on your other PC. Career Hub uses it once to open the backup and never stores it.</p>
+            <label class="adopt-key-label" for="adopt-key-input">Recovery key</label>
+            <input id="adopt-key-input" class="adopt-key-input" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="adopt-key-error">
+            <p id="adopt-key-error" class="message adopt-key-error" role="alert" hidden></p>
+          </div>
+          <label id="adopt-replace-confirmation">
+            <input id="adopt-replace" type="checkbox">
+            <span>I understand the backup replaces this workspace’s data. A plain copy of the current data stays in the backups folder.</span>
+          </label>
+          <div class="encryption-actions">
+            <button id="adopt-submit" type="button" disabled>Restore backup</button>
+            <button id="adopt-cancel" type="button" class="secondary">Cancel</button>
+          </div>
+        </div>
+        <div id="remainders-panel" hidden>
+          <p id="remainders-backup-note" class="message" hidden>Make an encrypted backup before deleting anything: choose Done, then “Create local backup” in Settings, then open this review again.</p>
+          <label id="remainders-select-all-label" class="remainders-check">
+            <input id="remainders-select-all" type="checkbox">
+            <span>Select all</span>
+          </label>
+          <ul id="remainders-list" class="remainders-list"></ul>
+          <label id="remainders-confirm-label" class="remainders-check">
+            <input id="remainders-confirm" type="checkbox">
+            <span>I understand deleted copies cannot be recovered.</span>
+          </label>
+          <div class="encryption-actions">
+            <button id="remainders-delete" type="button" disabled>Delete selected</button>
+            <button id="remainders-done" type="button" class="secondary">Done</button>
+          </div>
+        </div>
+        <button id="encryption-return" type="button" hidden>Return to Career Hub</button>
       </section>
       <section id="restore-panel" aria-labelledby="restore-heading" hidden>
         <h2 id="restore-heading">Restore status</h2>
@@ -65,10 +124,15 @@
             <input id="restore-recovery-confirm" type="checkbox">
             <span>I stopped other Career Hub windows, scripts and tools that write to this workspace.</span>
           </label>
+          <label id="drop-log-confirmation" hidden>
+            <input id="drop-log-confirm" type="checkbox">
+            <span>I understand the older intake log lines will be lost for good.</span>
+          </label>
           <button id="advance-recovery" type="button" hidden>Continue recovery</button>
         </div>
       </section>
       <button id="retry-startup" type="button" hidden>Retry startup</button>
+      </div>
     </main>
     <aside id="offline-indicator" class="offline-indicator" role="status" aria-live="polite" hidden>
       <span aria-hidden="true">●</span>

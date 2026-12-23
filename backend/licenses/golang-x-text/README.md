@@ -36,6 +36,10 @@ issues fixed in v0.3.3, v0.3.7, v0.3.8 and v0.39.0; it lists no later applicable
 advisory at this checkpoint. This is not a vulnerability-free guarantee; repeat
 the release vulnerability gate when actually packaging or upgrading.
 
+v0.44.0 is the minimum version required by `github.com/ncruces/go-sqlite3
+v0.38.2`, the SQLite driver. `LICENSE` and `PATENTS` are byte-identical to the
+retained copies. The runtimepaths Unicode15 refusal tests pass on it.
+
 Do not downgrade to retain old tables. On Go1.27 this version uses Unicode17;
 the adapter retains a small, independently reproduced Unicode15 compatibility
 refusal guard instead. See `internal/runtimepaths/README.md`.

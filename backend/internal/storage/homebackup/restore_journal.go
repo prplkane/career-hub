@@ -58,8 +58,8 @@ func restoreDigest(raw []byte) string {
 }
 
 func validRestoreHome(home datahome.Info) bool {
-	_, p := datahome.MarkerBytes(home.Channel, home.DataHomeID)
-	return p == nil && home.FormatVersion == 2 && home.Initialized
+	_, p := datahome.MarkerBytesFor(home.Channel, home.DataHomeID, home.FormatVersion)
+	return p == nil && home.Initialized
 }
 
 func validRestoreJournal(j restoreJournal) bool {
@@ -137,7 +137,7 @@ func makeRestoreJournal(id, fingerprint string, marker []byte, before, after Man
 	if p != nil || validatePayloadPaths(after.Files) != nil {
 		return invalid()
 	}
-	home, markerProblem := datahome.ParseMarkerForDocumentMigration(marker)
+	home, markerProblem := datahome.ParseMarker(marker)
 	if markerProblem != nil || home == nil || !validRestoreHome(*home) || before.DataHomeID != home.DataHomeID ||
 		before.DataHomeChannel != home.Channel || after.DataHomeChannel != home.Channel {
 		return invalid()
@@ -160,7 +160,8 @@ func makeRestoreJournal(id, fingerprint string, marker []byte, before, after Man
 		j.Roots = append(j.Roots, restoreRoot{Name: name, HadActive: hadActive})
 		if name == "documents" && after.DataHomeID != home.DataHomeID {
 			j.AfterHome.DataHomeID = after.DataHomeID
-			evidence.afterMarker, markerProblem = datahome.MarkerBytes(home.Channel, after.DataHomeID)
+			// The restored Home keeps its own format: an encrypted Home stays one.
+			evidence.afterMarker, markerProblem = datahome.MarkerBytesFor(home.Channel, after.DataHomeID, home.FormatVersion)
 			if markerProblem != nil {
 				return invalid()
 			}

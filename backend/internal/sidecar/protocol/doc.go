@@ -9,7 +9,11 @@
 // beta and stable. ParseRecoveryMaintenance and
 // ParseDocumentMigrationMaintenance keep the maintenance field sets, and the
 // maintenance record helpers emit only content-minimized fields without
-// paths, identities or receipts. ReadyRecord, HealthRecord and ErrorRecord
+// paths, identities or receipts. Two encryption records are deliberate
+// exceptions: the prepared record carries the recovery key once, for the app
+// to show and never store or log, and the remainder listing carries
+// Home-relative paths of the plaintext the owner decides on. Both go only to
+// the app that started the child. ReadyRecord, HealthRecord and ErrorRecord
 // build the outbound records; EncodeRecord emits compact, key-sorted,
 // ASCII-escaped JSON plus one LF, and WriteRecord flushes when the writer
 // supports it.

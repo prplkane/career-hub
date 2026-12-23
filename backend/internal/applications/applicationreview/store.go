@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"math/big"
 	"sort"
@@ -17,6 +16,7 @@ import (
 
 	"careerhub.local/backend/internal/applications"
 	"careerhub.local/backend/internal/sidecar/protocol"
+	"careerhub.local/backend/internal/storage/sqlitestore"
 	"careerhub.local/backend/internal/textcompat"
 )
 
@@ -155,8 +155,7 @@ func (e *engine) exec(q string, args ...any) (int64, *Error) {
 	}
 	r, err := e.tx.ExecContext(e.ctx, q, args...)
 	if err != nil {
-		var coded interface{ Code() int }
-		if errors.As(err, &coded) && coded.Code()&255 == 19 {
+		if code, ok := sqlitestore.PrimaryCode(err); ok && code == 19 {
 			return 0, problem("IntegrityError", "")
 		}
 		return 0, unsupported("DATABASE_WRITE_FAILED")

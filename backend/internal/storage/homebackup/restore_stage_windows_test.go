@@ -120,7 +120,7 @@ func TestRestoreExtractionHelper(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	called := false
-	result, p := withExtractedRestore(ctx, root, "backups/input.zip", snapshot, func(got Manifest) *Error {
+	result, p := withExtractedRestore(ctx, root, "backups/input.zip", snapshot, nil, func(got Manifest) *Error {
 		called = true
 		if len(got.Files) != len(files) {
 			t.Fatal("manifest changed")

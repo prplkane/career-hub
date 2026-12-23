@@ -119,7 +119,7 @@ func TestPreparedSnapshotHelper(t *testing.T) {
 	if scenario == "selected" || scenario == "selected-db" {
 		selected = []string{"jobs"}
 	}
-	result, problem := prepareSnapshotWith(ctx, dir, syntheticSnapshot, selected, consume, afterCopy)
+	result, problem := prepareSnapshotWith(ctx, dir, syntheticSnapshot, selected, nil, consume, afterCopy)
 	if scenario == "existing" {
 		if problem == nil || result.Namespace != runtimepaths.DirectoryNotCreated || called {
 			t.Fatal(result, problem)

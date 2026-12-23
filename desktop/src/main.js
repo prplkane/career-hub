@@ -50,6 +50,7 @@ const {
 const { createLifecycleController } = require("./lifecycle");
 const { DataHomeRecoveryFlow } = require("./recovery_flow");
 const { DesktopBackupFlow } = require("./backup_flow");
+const { DesktopEncryptionFlow, restoreAdoptedBackup } = require("./encryption_flow");
 const { DesktopRestoreFlow, managedArchiveSelection } = require("./restore_flow");
 const {
   denySessionPermissions,
@@ -165,6 +166,8 @@ function runPrimaryInstance() {
   let backupScreen = false;
   let restoreAvailable = false;
   let restoreScreen = false;
+  let encryptionAvailable = false;
+  let encryptionScreen = false;
   let restoreRuntimeIdentity = null;
   let restoreDataRoot = null;
   const supervisor = new SidecarSupervisor();
@@ -251,6 +254,7 @@ function runPrimaryInstance() {
     }
     if (lifecycle.isQuitting || startupPromise !== null || recoveryFlow.busy ||
         backupFlow.busy || backupScreen || restoreFlow.busy || restoreScreen ||
+        encryptionFlow.busy || encryptionScreen ||
         supervisor.state !== "ready" || !supervisor.ownsChild || supervisor.origin !== ownedOrigin) {
       return { available: false, reason: "service_unavailable" };
     }
@@ -287,9 +291,15 @@ function runPrimaryInstance() {
   // (the loading page, another frame) sees "nothing saved".
   ipcMain.on("career-hub:ui-preferences:read", (event, ...args) => {
     try {
-      event.returnValue = args.length === 0 && isOwnedAppPageSender(event)
-        ? { ...uiPreferenceStore?.read(), systemLanguage: app.getPreferredSystemLanguages()[0] }
-        : null;
+      if (args.length === 0 && isOwnedAppPageSender(event)) {
+        event.returnValue = { ...uiPreferenceStore?.read(), systemLanguage: app.getPreferredSystemLanguages()[0] };
+      } else if (args.length === 0 && isLoadingPageSender(event)) {
+        // The startup page only needs the theme, so it matches the workspace.
+        const theme = uiPreferenceStore?.read()?.["careerHub.theme"];
+        event.returnValue = typeof theme === "string" ? { "careerHub.theme": theme } : {};
+      } else {
+        event.returnValue = null;
+      }
     } catch (_error) {
       event.returnValue = null;
     }
@@ -346,7 +356,7 @@ function runPrimaryInstance() {
   function backupState() {
     return Object.freeze({ ...backupFlow.getState(), available: backupAvailable,
       canStart: backupAvailable && !backupFlow.busy && !backupScreen &&
-        !restoreFlow.busy && !restoreScreen &&
+        !restoreFlow.busy && !restoreScreen && !encryptionFlow.busy && !encryptionScreen &&
         !lifecycle.isQuitting && !recoveryFlow.busy && startupPromise === null &&
         supervisor.state === "ready" && supervisor.ownsChild,
       canReturn: backupScreen && !backupFlow.busy && !lifecycle.isQuitting });
@@ -402,6 +412,7 @@ function runPrimaryInstance() {
 
   function restoreState() {
     const usable = restoreAvailable && !lifecycle.isQuitting && !backupFlow.busy && !backupScreen &&
+      !encryptionFlow.busy && !encryptionScreen &&
       !recoveryFlow.busy && startupPromise === null && supervisor.state === "ready" && supervisor.ownsChild;
     return Object.freeze({ ...restoreFlow.getState(), available: restoreAvailable,
       canChoose: usable && !restoreFlow.busy && !restoreScreen,
@@ -411,16 +422,7 @@ function runPrimaryInstance() {
   const restoreFlow = new DesktopRestoreFlow({
     runtimeIdentity: () => !lifecycle.isQuitting && restoreAvailable && supervisor.state === "ready" && supervisor.ownsChild
       ? restoreRuntimeIdentity : null,
-    chooseArchive: async () => {
-      const dataRoot = restoreDataRoot;
-      const selected = await dialog.showOpenDialog(mainWindow, { title: "Choose a local Career Hub backup",
-        defaultPath: path.join(dataRoot, "backups"), properties: ["openFile"],
-        filters: [{ name: "Career Hub backup", extensions: ["zip"] }] });
-      if (selected.canceled) return null;
-      const archive = selected.filePaths?.length === 1 && managedArchiveSelection(dataRoot, selected.filePaths[0]);
-      if (!archive) throw new SidecarError("DESKTOP_RESTORE_ARCHIVE_OUTSIDE_HOME");
-      return archive;
-    },
+    chooseArchive: () => chooseManagedArchive("Choose a local Career Hub backup"),
     prepare: async () => {
       restoreScreen = true;
       if (lifecycle.isQuitting || !await showLoadingState(mainWindow, "restore")) throw new Error("DESKTOP_RESTORE_VIEW_UNAVAILABLE");
@@ -463,8 +465,145 @@ function runPrimaryInstance() {
     return Object.freeze({ accepted: true });
   });
 
+  // A native dialog may leave the backups folder; only a ZIP under it is used.
+  async function chooseManagedArchive(title) {
+    const dataRoot = restoreDataRoot;
+    const selected = await dialog.showOpenDialog(mainWindow, { title,
+      defaultPath: path.join(dataRoot, "backups"), properties: ["openFile"],
+      filters: [{ name: "Career Hub backup", extensions: ["zip"] }] });
+    if (selected.canceled) return null;
+    const archive = selected.filePaths?.length === 1 && managedArchiveSelection(dataRoot, selected.filePaths[0]);
+    if (!archive) throw new SidecarError("DESKTOP_RESTORE_ARCHIVE_OUTSIDE_HOME");
+    return archive;
+  }
+
+  function encryptionState() {
+    const { mode, phase, revision, step, migrated, remainderCount, encryptedBackupCount, removal, backendRestarted, errorCode,
+      restartErrorCode } = encryptionFlow.getState();
+    // Published state never carries the recovery key or remainder paths.
+    return Object.freeze({ mode, phase, revision, step, migrated, remainderCount, encryptedBackupCount, removal, backendRestarted,
+      errorCode, restartErrorCode,
+      available: encryptionAvailable,
+      canStart: encryptionAvailable && !encryptionFlow.busy && !encryptionScreen && !backupFlow.busy && !backupScreen &&
+        !restoreFlow.busy && !restoreScreen && !recoveryFlow.busy && !lifecycle.isQuitting && startupPromise === null &&
+        supervisor.state === "ready" && supervisor.ownsChild,
+      canReturn: encryptionScreen && !encryptionFlow.busy && !lifecycle.isQuitting });
+  }
+  const encryptionFlow = new DesktopEncryptionFlow({
+    showScreen: async () => {
+      encryptionScreen = true;
+      if (lifecycle.isQuitting || !await showLoadingState(mainWindow, "encryption")) {
+        throw new Error("DESKTOP_ENCRYPTION_VIEW_UNAVAILABLE");
+      }
+      ownedOrigin = null;
+    },
+    begin: () => {
+      if (lifecycle.isQuitting) throw new SidecarError("DESKTOP_ENCRYPTION_CANCELLED");
+      return supervisor.beginEncryption();
+    },
+    run: (name, fields) => {
+      if (lifecycle.isQuitting) throw new SidecarError("DESKTOP_ENCRYPTION_CANCELLED");
+      return supervisor.runEncryptionCommand(name, fields);
+    },
+    end: () => supervisor.endEncryption(),
+    // The last step of a restore from another PC: the ordinary restore, on
+    // the backend that started on the adopted Home.
+    restore: (archive) => {
+      if (lifecycle.isQuitting) throw new SidecarError("DESKTOP_RESTORE_CANCELLED");
+      return restoreAdoptedBackup(supervisor, archive);
+    },
+    onState: (state) => {
+      if (encryptionScreen && !encryptionFlow.busy) {
+        ownedOrigin = supervisor.state === "ready" ? supervisor.origin : null;
+        lastStartupError = ownedOrigin ? null : state.restartErrorCode || "DESKTOP_ENCRYPTION_RESTART_REQUIRED";
+      }
+      if (isCurrentWindow(mainWindow) && (isTrustedLoadingUrl(mainWindow.webContents.getURL()) ||
+          isOwnedAppUrl(mainWindow.webContents.getURL(), ownedOrigin))) {
+        mainWindow.webContents.send("career-hub:encryption:state", encryptionState());
+      }
+    },
+  });
+  ipcMain.handle("career-hub:encryption:get-state", (event) => {
+    if (!isOwnedAppPageSender(event) && !isLoadingPageSender(event)) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionState();
+  });
+  ipcMain.handle("career-hub:encryption:start", (event, request) => {
+    if (!isOwnedAppPageSender(event) || !encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.start(request);
+  });
+  ipcMain.handle("career-hub:encryption:review", (event, request) => {
+    if (!isOwnedAppPageSender(event) || !encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.startReview(request);
+  });
+  // Restoring an encrypted backup from another PC: the owner picks a backup
+  // under backups/, then types the recovery key on the loading page.
+  ipcMain.handle("career-hub:encryption:adopt", async (event, request) => {
+    if (!isOwnedAppPageSender(event) || !encryptionState().canStart || !restoreAvailable) {
+      throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    }
+    const continuing = request?.continueRestore === true;
+    let archive;
+    try {
+      archive = await chooseManagedArchive(continuing ? "Choose the same encrypted backup to continue" : "Choose the encrypted backup to restore");
+    } catch (error) {
+      // On a new PC the backup is often still where it was copied to.
+      if (error instanceof SidecarError && error.code === "DESKTOP_RESTORE_ARCHIVE_OUTSIDE_HOME") {
+        return Object.freeze({ accepted: false, reason: "archive_outside_backups" });
+      }
+      throw error;
+    }
+    if (archive === null) return Object.freeze({ accepted: false, reason: "no_archive_chosen" });
+    if (!encryptionState().canStart) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.startAdopt(request, archive);
+  });
+  // The typed recovery key comes only from the desktop's own loading page and
+  // goes only into the adopt request.
+  ipcMain.handle("career-hub:encryption:submit-key", (event, request) => {
+    if (!isLoadingPageSender(event) || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.submitKey(request);
+  });
+  ipcMain.handle("career-hub:encryption:cancel-adopt", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.cancelAdopt();
+  });
+  // Remainder paths go only to the desktop's own loading page.
+  ipcMain.handle("career-hub:encryption:take-remainders", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.takeRemainders();
+  });
+  ipcMain.handle("career-hub:encryption:remove", (event, request) => {
+    if (!isLoadingPageSender(event) || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.remove(request);
+  });
+  ipcMain.handle("career-hub:encryption:finish-review", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.finishReview();
+  });
+  // The recovery key goes only to the desktop's own loading page, once.
+  ipcMain.handle("career-hub:encryption:take-key", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.takeKey();
+  });
+  ipcMain.handle("career-hub:encryption:confirm", (event, request) => {
+    if (!isLoadingPageSender(event) || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.confirm(request);
+  });
+  ipcMain.handle("career-hub:encryption:cancel", (event, ...args) => {
+    if (!isLoadingPageSender(event) || args.length !== 0 || !encryptionScreen) throw new Error("DESKTOP_ENCRYPTION_REQUEST_NOT_ALLOWED");
+    return encryptionFlow.cancel();
+  });
+  ipcMain.handle("career-hub:encryption:return", (event) => {
+    if (!isLoadingPageSender(event) || !encryptionState().canReturn) throw new Error("DESKTOP_ENCRYPTION_RETURN_NOT_ALLOWED");
+    encryptionScreen = false;
+    // After a failed migration ordinary startup refuses the Home and offers
+    // to finish encrypting it.
+    void presentWindowSafely(mainWindow, { retry: true });
+    return Object.freeze({ accepted: true });
+  });
+
   ipcMain.handle("career-hub:retry-startup", async (event) => {
-    if (!isLoadingPageSender(event) || lastStartupError === null || backupScreen || backupFlow.busy || recoveryFlow.busy || restoreScreen || restoreFlow.busy) {
+    if (!isLoadingPageSender(event) || lastStartupError === null || backupScreen || backupFlow.busy || recoveryFlow.busy || restoreScreen || restoreFlow.busy ||
+        encryptionScreen || encryptionFlow.busy) {
       throw new Error("DESKTOP_RETRY_NOT_ALLOWED");
     }
     void presentWindowSafely(mainWindow, { retry: true });
@@ -647,6 +786,7 @@ function runPrimaryInstance() {
   async function startSidecar() {
     if (restoreFlow.busy) throw new SidecarError("DESKTOP_RESTORE_BUSY");
     if (backupFlow.busy) throw new SidecarError("DESKTOP_BACKUP_BUSY");
+    if (encryptionFlow.busy) throw new SidecarError("DESKTOP_ENCRYPTION_BUSY");
     if (recoveryFlow.busy) throw new SidecarError("DESKTOP_RECOVERY_BUSY");
     if (startupPromise !== null) return startupPromise;
     if (supervisor.ownsChild) {
@@ -684,6 +824,8 @@ function runPrimaryInstance() {
           sidecarPaths.runtimeCapabilities.includes(SIDECAR_CAPABILITIES.BACKUP_CREATE_V1);
         restoreAvailable = process.platform === "win32" &&
           sidecarPaths.runtimeCapabilities.includes(SIDECAR_CAPABILITIES.BACKUP_RESTORE_V1);
+        encryptionAvailable = process.platform === "win32" &&
+          sidecarPaths.runtimeCapabilities.includes(SIDECAR_CAPABILITIES.DATA_HOME_ENCRYPTION_V1);
         restoreRuntimeIdentity = JSON.stringify({ dataRoot, deploymentRoot: sidecarPaths.deploymentRoot,
           executablePath: sidecarPaths.executablePath, channel: metadata.channel, appVersion: metadata.appVersion });
         restoreDataRoot = dataRoot;
@@ -714,6 +856,10 @@ function runPrimaryInstance() {
     if (!isCurrentWindow(window) || lifecycle.isQuitting) return;
     if (backupScreen || backupFlow.busy) {
       await showLoadingState(window, "backup");
+      return;
+    }
+    if (encryptionScreen || encryptionFlow.busy) {
+      await showLoadingState(window, "encryption");
       return;
     }
     if (recoveryFlow.busy) return;
@@ -767,7 +913,7 @@ function runPrimaryInstance() {
   supervisor.on("exit", () => {
     const exitedAfterReadiness = ownedOrigin !== null;
     ownedOrigin = null;
-    if (!exitedAfterReadiness || lifecycle.isQuitting || backupScreen || restoreScreen) return;
+    if (!exitedAfterReadiness || lifecycle.isQuitting || backupScreen || restoreScreen || encryptionScreen) return;
     lastStartupError = "DESKTOP_SIDECAR_EXITED";
     void showLoadingState(mainWindow, "error", lastStartupError).catch(() => {});
   });
@@ -784,7 +930,7 @@ function runPrimaryInstance() {
           typeof errorCode === "string"
             ? errorCode
             : "DESKTOP_SIDECAR_RUNTIME_OUTPUT_INVALID";
-        if (!backupScreen && !restoreScreen) void showLoadingState(mainWindow, "error", lastStartupError).catch(() => {});
+        if (!backupScreen && !restoreScreen && !encryptionScreen) void showLoadingState(mainWindow, "error", lastStartupError).catch(() => {});
       });
   });
 
@@ -858,6 +1004,8 @@ function runPrimaryInstance() {
     });
     window.on("closed", () => {
       if (mainWindow === window) mainWindow = null;
+      // The recovery key is shown only in this window; it goes with it.
+      encryptionFlow.abandon();
     });
   }
 
@@ -924,7 +1072,8 @@ function runPrimaryInstance() {
     appVersion: metadata.appVersion,
     autoUpdater,
     isPackaged: app.isPackaged,
-    onInstall: () => backupFlow.busy || backupScreen || recoveryFlow.busy || restoreFlow.busy || restoreScreen
+    onInstall: () => backupFlow.busy || backupScreen || recoveryFlow.busy || restoreFlow.busy || restoreScreen ||
+      encryptionFlow.busy || encryptionScreen
       ? false : lifecycle.beginShutdown(() => autoUpdater.quitAndInstall()),
     platform: process.platform,
     preferenceStore: createUpdatePreferenceStore(
@@ -956,7 +1105,8 @@ function runPrimaryInstance() {
   });
 
   ipcMain.handle("career-hub:updates:install", async (event) => {
-    if (!isOwnedAppPageSender(event) || backupFlow.busy || backupScreen || recoveryFlow.busy || restoreFlow.busy || restoreScreen) {
+    if (!isOwnedAppPageSender(event) || backupFlow.busy || backupScreen || recoveryFlow.busy || restoreFlow.busy || restoreScreen ||
+        encryptionFlow.busy || encryptionScreen) {
       throw new Error("DESKTOP_UPDATE_REQUEST_NOT_ALLOWED");
     }
     return desktopUpdater.installUpdate();
@@ -1017,7 +1167,7 @@ function runPrimaryInstance() {
 
   ipcMain.handle("career-hub:extension:relaunch", async (event, ...args) => {
     if (!isOwnedAppPageSender(event) || args.length !== 0 || backupFlow.busy || backupScreen
-      || recoveryFlow.busy || restoreFlow.busy || restoreScreen) {
+      || recoveryFlow.busy || restoreFlow.busy || restoreScreen || encryptionFlow.busy || encryptionScreen) {
       throw new Error("DESKTOP_EXTENSION_REQUEST_NOT_ALLOWED");
     }
     // The same owned shutdown as an update install, then a plain relaunch of
@@ -1042,6 +1192,7 @@ function runPrimaryInstance() {
   });
 
   app.on("before-quit", (event) => {
+    encryptionFlow.abandon();
     lifecycle.handleBeforeQuit(event);
   });
 

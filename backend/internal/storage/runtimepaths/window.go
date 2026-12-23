@@ -1,7 +1,10 @@
 package runtimepaths
 
 import (
+	"io/fs"
 	"os"
+
+	"careerhub.local/backend/internal/storage/sealedfile"
 )
 
 // MaxWindowReadBytes bounds one polling read independently of the 16 MiB
@@ -68,6 +71,12 @@ func (r *Root) readSingleLinkWindowWithMax(relative string, offset, limit, maxFi
 		}
 		return nil, 0, false, nil
 	}
+	// A sealed file is a constant overhead larger than its plaintext; offsets,
+	// limits and the reported size are all in plaintext.
+	plainMax, seal := maxFileSize, r.sealFor(relative)
+	if seal != nil {
+		maxFileSize += int64(sealedfile.Overhead)
+	}
 	if checked.info.Size() > maxFileSize {
 		return nil, 0, false, failure("FILE_SIZE_LIMIT")
 	}
@@ -97,6 +106,15 @@ func (r *Root) readSingleLinkWindowWithMax(relative string, offset, limit, maxFi
 	if before.Size() > maxFileSize {
 		return nil, 0, false, failure("FILE_SIZE_LIMIT")
 	}
+	if ops.readAt == nil {
+		ops.readAt = (*os.File).ReadAt
+	}
+	if seal != nil && seal.sealedWindow(f, ops.readAt) {
+		return r.readSealedWindow(checked, f, before, seal, offset, limit, plainMax, bindings, ops)
+	}
+	if before.Size() > plainMax {
+		return nil, 0, false, failure("FILE_SIZE_LIMIT")
+	}
 	if offset > before.Size() {
 		return nil, 0, false, failure("READ_OFFSET_INVALID")
 	}
@@ -108,9 +126,6 @@ func (r *Root) readSingleLinkWindowWithMax(relative string, offset, limit, maxFi
 		readLength = remaining
 	}
 	raw := make([]byte, int(readLength))
-	if ops.readAt == nil {
-		ops.readAt = (*os.File).ReadAt
-	}
 	if readLength > 0 {
 		if n, err := ops.readAt(f, raw, offset); err != nil || n != len(raw) {
 			return nil, 0, false, failure("FILE_READ")
@@ -134,4 +149,63 @@ func (r *Root) readSingleLinkWindowWithMax(relative string, offset, limit, maxFi
 		return nil, 0, false, e
 	}
 	return raw, before.Size(), true, nil
+}
+
+// sealedWindow reports whether a window read of f must decrypt the whole file.
+// In SealingAcceptPlaintext mode a plaintext file keeps the direct window read.
+func (s *sealing) sealedWindow(f *os.File, readAt func(*os.File, []byte, int64) (int, error)) bool {
+	if s.mode == SealingRequireSealed {
+		return true
+	}
+	head := make([]byte, 8)
+	n, _ := readAt(f, head, 0)
+	return sealedfile.IsSealed(head[:n])
+}
+
+// readSealedWindow reads and authenticates the whole sealed file, then copies
+// the requested plaintext window. The plaintext ceiling is plainMax.
+func (r *Root) readSealedWindow(checked *checkedPath, f *os.File, before fs.FileInfo, seal *sealing, offset, limit, plainMax int64, bindings []binding, ops windowOperations) ([]byte, int64, bool, *Error) {
+	if e := checked.recheckLeaf(before); e != nil {
+		return nil, 0, false, e
+	}
+	if _, ok := sealedfile.PlaintextSize(before.Size()); !ok {
+		return nil, 0, false, failure("FILE_SEAL_INVALID")
+	}
+	raw := make([]byte, int(before.Size()))
+	if n, err := ops.readAt(f, raw, 0); err != nil || n != len(raw) {
+		return nil, 0, false, failure("FILE_READ")
+	}
+	after, err := f.Stat()
+	if err != nil {
+		return nil, 0, false, failure("FILE_STAT")
+	}
+	if !after.Mode().IsRegular() || isLinkLike(after) || !os.SameFile(before, after) ||
+		before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return nil, 0, false, failure("PATH_CHANGED")
+	}
+	if e := replacementLinkCheck(f, after); e != nil {
+		return nil, 0, false, e
+	}
+	if e := checked.recheckLeaf(after); e != nil {
+		return nil, 0, false, e
+	}
+	if e := checkBindings(bindings); e != nil {
+		return nil, 0, false, e
+	}
+	plain, e := seal.openBytes(raw)
+	if e != nil {
+		return nil, 0, false, e
+	}
+	size := int64(len(plain))
+	if size > plainMax {
+		return nil, 0, false, failure("FILE_SIZE_LIMIT")
+	}
+	if offset > size {
+		return nil, 0, false, failure("READ_OFFSET_INVALID")
+	}
+	end := offset + limit
+	if end > size {
+		end = size
+	}
+	return append([]byte{}, plain[offset:end]...), size, true, nil
 }

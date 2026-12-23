@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"runtime"
 
+	"careerhub.local/backend/internal/storage/datahome"
 	"careerhub.local/backend/internal/storage/runtimepaths"
 )
 
@@ -51,14 +52,21 @@ func platformSecurity(platform string) map[string]any {
 
 // RuntimeInfo describes this explicitly selected workspace. Platform storage
 // policy is not a claim of a connected mailbox or complete product integration.
+// data_home_encryption is "encrypted" for a Home encrypted at rest under its
+// vault key and "plain" otherwise; the app offers encryption by it.
 func (w *Workspace) RuntimeInfo(ctx context.Context) (json.RawMessage, error) {
 	if ctx == nil || ctx.Err() != nil {
 		return nil, fail("DATA_HOME_UNAVAILABLE")
 	}
-	if err := w.CheckAdmission(); err != nil {
+	info, err := w.admittedHome()
+	if err != nil {
 		return nil, err
 	}
-	raw, e := json.Marshal(map[string]any{"data_profile": nil, "data_root": w.start.DataRoot, "channel": w.start.Channel, "app_version": w.AppVersion(), "data_home_format_version": 2, "platform_security": platformSecurity(runtime.GOOS), "storage_mode": "external_data_home"})
+	encryption := "plain"
+	if info.FormatVersion == datahome.EncryptedFormatVersion {
+		encryption = "encrypted"
+	}
+	raw, e := json.Marshal(map[string]any{"data_profile": nil, "data_root": w.start.DataRoot, "channel": w.start.Channel, "app_version": w.AppVersion(), "data_home_format_version": info.FormatVersion, "data_home_encryption": encryption, "platform_security": platformSecurity(runtime.GOOS), "storage_mode": "external_data_home"})
 	if e != nil {
 		return nil, fail("DATA_HOME_UNAVAILABLE")
 	}

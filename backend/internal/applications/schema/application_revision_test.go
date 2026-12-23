@@ -9,7 +9,7 @@ import (
 
 	"careerhub.local/backend/internal/applications"
 	"careerhub.local/backend/internal/applications/schema"
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 // The applications package reads and mutates through the real v28 schema here
@@ -17,7 +17,7 @@ import (
 // against SQLite's actual storage classes and the v28 CHECK constraint.
 func currentDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

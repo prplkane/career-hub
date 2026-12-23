@@ -70,7 +70,7 @@ func newGenerationName(home datahome.Info, entropy io.Reader) (string, error) {
 }
 
 func validHome(home datahome.Info) bool {
-	return home.FormatVersion == 2 && home.Initialized &&
+	return datahome.KnownFormat(home.FormatVersion) && home.Initialized &&
 		(home.Channel == "dev" || home.Channel == "stable") &&
 		len(home.DataHomeID) == 3+hexWidth && strings.HasPrefix(home.DataHomeID, "dh_") &&
 		lowerHex(home.DataHomeID[3:])
