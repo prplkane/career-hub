@@ -645,13 +645,15 @@ function renderApplicationLedger() {
     job.valid && hasApplicationRecord(job.application)
   )).length;
   elements.applicationLedgerCount.textContent = jobs.length.toLocaleString()
-    + " shown / " + applicationCount.toLocaleString() + " saved jobs";
+    + " shown / " + applicationCount.toLocaleString() + (state.jobsNextCursor ? " loaded jobs" : " saved jobs");
+  elements.applicationLoadMoreJobs.classList.toggle("hidden", !state.jobsNextCursor);
   document.querySelectorAll("[data-application-scope]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.applicationScope === state.applicationLedgerScope));
   });
   elements.applicationLedgerList.innerHTML = renderApplicationLedgerRows(jobs, {
     selectedJobId: state.selectedJobId,
     drawerOpen: state.applicationDrawerOpen,
+    scope: state.applicationLedgerScope,
   });
 }
 
@@ -2220,8 +2222,9 @@ async function refreshActiveView() {
 }
 
 async function loadMoreJobs() {
-  if (!state.jobsNextCursor) return;
+  if (!state.jobsNextCursor || elements.loadMoreJobsButton.disabled) return;
   elements.loadMoreJobsButton.disabled = true;
+  elements.applicationLoadMoreJobs.disabled = true;
   try {
     const page = await api.getJobs({ cursor: state.jobsNextCursor });
     state.jobs = mergeCollection(state.jobs, page.items || [], "id");
@@ -2229,10 +2232,12 @@ async function loadMoreJobs() {
     state.jobsNextCursor = page.next_cursor || null;
     renderJobs();
   } catch (error) {
-    elements.jobLibraryMessage.className = "form-message error";
-    elements.jobLibraryMessage.textContent = formatRequestError(error);
+    const message = state.activeView === "applications" ? elements.applicationLedgerMessage : elements.jobLibraryMessage;
+    message.className = "form-message error";
+    message.textContent = formatRequestError(error);
   } finally {
     elements.loadMoreJobsButton.disabled = false;
+    elements.applicationLoadMoreJobs.disabled = false;
   }
 }
 
@@ -2653,6 +2658,7 @@ elements.resumeIntentInputs.forEach((input) => {
 setResumeIntent(elements.resumeIntentInputs.find((input) => input.checked)?.value || "vault");
 elements.loadMoreSourcesButton.addEventListener("click", loadMoreSources);
 elements.loadMoreJobsButton.addEventListener("click", loadMoreJobs);
+elements.applicationLoadMoreJobs.addEventListener("click", loadMoreJobs);
 elements.jobSourceFile.addEventListener("change", loadJobSourceFile);
 elements.jobSourceText.addEventListener("input", () => {
   updateJobCharacterCount();

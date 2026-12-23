@@ -476,6 +476,7 @@ export const elements = {
   applicationLedgerStatusFilter: document.querySelector("#application-ledger-status-filter"),
   refreshApplicationsButton: document.querySelector("#refresh-applications-button"),
   applicationLedgerCount: document.querySelector("#application-ledger-count"),
+  applicationLoadMoreJobs: document.querySelector("#application-load-more-jobs"),
   applicationLedgerList: document.querySelector("#application-ledger-list"),
   applicationLedgerMessage: document.querySelector("#application-ledger-message"),
   applicationEmailUpdates: document.querySelector("#application-email-updates"),

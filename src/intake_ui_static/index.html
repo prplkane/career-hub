@@ -1209,12 +1209,14 @@
             <div class="application-ledger-overview">
               <div class="application-ledger-scope" role="group" aria-label="Application scope">
                 <button type="button" data-application-scope="current" aria-pressed="true" data-tooltip="Show saved jobs and every application that is still active.">Current</button>
+                <button type="button" data-application-scope="continue" aria-pressed="false" data-tooltip="Show applications you intend to prepare and active submissions with an unrecorded resume.">Continue working</button>
                 <button type="button" data-application-scope="closed" aria-pressed="false" data-tooltip="Show rejected, withdrawn, and closed applications.">Closed</button>
                 <button type="button" data-application-scope="all" aria-pressed="false" data-tooltip="Show every saved job record.">All</button>
               </div>
               <div class="application-ledger-heading">
                 <h2 class="visually-hidden">Applications</h2>
                 <span id="application-ledger-count">0 records</span>
+                <button type="button" id="application-load-more-jobs" class="text-button hidden">Load more jobs</button>
               </div>
             </div>
             <p class="form-message application-ledger-message" id="application-ledger-message" aria-live="polite"></p>

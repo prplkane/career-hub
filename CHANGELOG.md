@@ -20,6 +20,7 @@ change is called out under **Changed** with its migration path.
   working files. The installer keeps updates disabled and uses the Dev Data Home.
 - Choosing another resume while an upload finishes keeps the new file's format notice.
 - When first-run setup finishes in the background, Profile keeps the result of a save already attempted.
+- Applications includes a Continue working filter for explicit preparations and active applications missing submitted resume records, with paging available from the ledger.
 - Security updates to Go 1.27.5 and `golang.org/x/net` 0.64.0, including
   the required compatible `x/sys` and `x/text` versions.
 
