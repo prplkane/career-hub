@@ -13,6 +13,8 @@ export const state = {
   extractionsTotal: 0,
   extractionsNextCursor: null,
   selectedJobId: null,
+  recentJobs: [],
+  recentApplications: [],
   jobFeedDiscoveryId: null,
   jobFeedIntent: null,
   jobAssessment: null,
@@ -470,6 +472,8 @@ export const elements = {
   jobIntakeWorkflow: document.querySelector("#job-intake-workflow"),
   jobFeedWorkflow: document.querySelector("#job-feed-workflow"),
   jobLibraryWorkflow: document.querySelector("#job-library-workflow"),
+  recentJobs: document.querySelector("#recent-jobs"),
+  recentApplications: document.querySelector("#recent-applications"),
   applicationLedgerWorkflow: document.querySelector("#application-ledger-workflow"),
   applicationLedgerSearch: document.querySelector("#application-ledger-search"),
 

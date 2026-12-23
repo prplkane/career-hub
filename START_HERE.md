@@ -43,6 +43,12 @@ return to an unsaved entry. **Save** writes the record and **Cancel** discards
 the draft. Reloading or closing the window asks before discarding changes.
 Drafts stay in memory until you save them.
 
+## Return To A Recent Record
+
+In Jobs and Applications, expand **Recently opened** to reopen up to five
+distinct records viewed during this session. Refreshing or closing the desktop
+window clears the recent lists.
+
 ## Open A Job Posting From The Feed
 
 In **Jobs > Job Feed**, use the prominent **Open posting** link to open the

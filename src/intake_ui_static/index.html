@@ -1178,6 +1178,10 @@
                 <button class="secondary-button" id="load-job-source-button" data-tooltip="Show the exact retained posting without leaving this workspace.">View original posting</button>
               </div>
             </div>
+            <details id="recent-jobs" hidden>
+              <summary>Recently opened</summary>
+              <ul></ul>
+            </details>
             <p class="job-selection-meta" id="job-selection-meta"></p>
             <div class="job-library-application-bar" id="job-library-application-bar"></div>
             <p class="form-message job-library-application-message" id="job-library-message" aria-live="polite"></p>
@@ -1219,6 +1223,10 @@
                 <button type="button" id="application-load-more-jobs" class="text-button hidden">Load more jobs</button>
               </div>
             </div>
+            <details id="recent-applications" hidden>
+              <summary>Recently opened</summary>
+              <ul></ul>
+            </details>
             <p class="form-message application-ledger-message" id="application-ledger-message" aria-live="polite"></p>
             <section class="application-session-reviews hidden" id="application-session-reviews" aria-labelledby="application-session-reviews-title">
               <div class="application-session-reviews-heading">
