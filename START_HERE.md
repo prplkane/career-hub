@@ -56,6 +56,14 @@ it is not offered as a Job Feed control. Career Hub never logs in, searches for
 a replacement posting, writes Skills, creates an Application, or marks content
 complete merely because the source link was opened.
 
+## Continue Application Work
+
+In **Applications**, select **Continue working** to find jobs you have decided
+to apply to, applications in preparation, and active applications missing a
+recorded submitted resume. Open a row for its current details. This filter
+uses the saved decisions and status history. When more job records are
+available, choose **Load more jobs** to include them.
+
 ## Resume Entry: Current And Planned
 
 **Quick start > Add resume** offers exactly two implemented intents:
