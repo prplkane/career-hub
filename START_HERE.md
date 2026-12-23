@@ -43,6 +43,12 @@ return to an unsaved entry. **Save** writes the record and **Cancel** discards
 the draft. Reloading or closing the window asks before discarding changes.
 Drafts stay in memory until you save them.
 
+## Return To A Recent Record
+
+In Jobs and Applications, expand **Recently opened** to reopen up to five
+distinct records viewed during this session. Refreshing or closing the desktop
+window clears the recent lists.
+
 ## Open A Job Posting From The Feed
 
 In **Jobs > Job Feed**, use the prominent **Open posting** link to open the
@@ -55,6 +61,14 @@ The guarded local public-link resolver remains a tested backend contract, but
 it is not offered as a Job Feed control. Career Hub never logs in, searches for
 a replacement posting, writes Skills, creates an Application, or marks content
 complete merely because the source link was opened.
+
+## Continue Application Work
+
+In **Applications**, select **Continue working** to find jobs you have decided
+to apply to, applications in preparation, and active applications missing a
+recorded submitted resume. Open a row for its current details. This filter
+uses the saved decisions and status history. When more job records are
+available, choose **Load more jobs** to include them.
 
 ## Resume Entry: Current And Planned
 
@@ -79,6 +93,10 @@ never overwrites earlier review or approved Vault data. The library keeps its
 card layout and can filter by digest state or sort by added date, name, or
 digest state. PDF, DOC, and RTF remain application materials but require a
 future parser before they can be digested.
+
+Open **Where used** on a Resume Version to see its distinct applications,
+including selected, submitted and previously submitted uses. Select a job to
+reopen its workspace. A referenced version remains protected from deletion.
 
 Resume Library management, guarded deletion of unused Resume Versions, and
 guarded approved-import cleanup are performed locally.

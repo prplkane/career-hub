@@ -8,6 +8,25 @@ export function jobRoleLabel(job) {
   return [job?.company, job?.title].filter(Boolean).join(" / ") || job?.id || "Job record";
 }
 
+// Keep recent records in the current UI session only, as in the DentRM workflow.
+export function rememberRecentJob(records, job) {
+  if (!job?.valid || !job.id) return records;
+  return [{ id: job.id, label: jobRoleLabel(job) }, ...records.filter((record) => record.id !== job.id)].slice(0, 5);
+}
+
+export function recentJobRows(records, jobs, hasMore, { acceptsJob = (job) => job.valid } = {}) {
+  const loaded = new Map(jobs.map((job) => [job.id, job]));
+  return records.flatMap((record) => {
+    const job = loaded.get(record.id);
+    if (job) return acceptsJob(job) ? [{ id: record.id, label: jobRoleLabel(job) }] : [];
+    return hasMore ? [record] : [];
+  });
+}
+
+export function renderRecentJobs(records) {
+  return records.map((record) => `<li><button type="button" class="text-button" data-recent-job-id="${escapeHtml(record.id)}" translate="no">${escapeHtml(record.label)}</button></li>`).join("");
+}
+
 const SAVED_APPLICATION_STATUSES = new Set(["captured", "reviewed"]);
 const CLOSED_APPLICATION_STATUSES = new Set(["rejected", "withdrawn", "closed"]);
 

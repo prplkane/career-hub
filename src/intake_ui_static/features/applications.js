@@ -74,9 +74,23 @@ export function applicationStatusOptions(selectedStatus) {
   )).join("");
 }
 
+// Explicit work in progress and incomplete submission records only.
+export function applicationNextAction(application) {
+  if (!application) return "";
+  const status = application.current_status;
+  if (status === "preparing" || (status === "captured" && application.decision === "apply")) {
+    return "Continue preparation";
+  }
+  if (["applied", "interview", "offer"].includes(status) && !(application.applied_resume?.recorded && application.applied_resume?.resume?.id)) {
+    return "Review submitted resume";
+  }
+  return "";
+}
+
 function scopeMatches(application, scope) {
   if (!hasApplicationRecord(application)) return false;
   if (scope === "all") return true;
+  if (scope === "continue") return Boolean(applicationNextAction(application));
   if (scope === "closed") return CLOSED_APPLICATION_STATUSES.has(application.current_status);
   return CURRENT_APPLICATION_STATUSES.has(application.current_status);
 }
@@ -101,11 +115,11 @@ export function filterApplicationJobs(jobs, { query = "", status = "", scope = "
 }
 
 /** Pure application-ledger row rendering. */
-export function renderApplicationLedgerRows(jobs, { selectedJobId, drawerOpen } = {}) {
+export function renderApplicationLedgerRows(jobs, { selectedJobId, drawerOpen, scope = "current" } = {}) {
   if (!jobs.length) {
     return renderEmptyState({
-      title: "No saved jobs match this view.",
-      message: "Capture or review a job to see it here.",
+      title: scope === "continue" ? "No unfinished applications in this view." : "No saved jobs match this view.",
+      message: scope === "continue" ? "Change the filters or load more jobs to check other records." : "Capture or review a job to see it here.",
       compact: true,
     });
   }
@@ -126,7 +140,10 @@ export function renderApplicationLedgerRows(jobs, { selectedJobId, drawerOpen } 
     const submittedResume = application.applied_resume?.recorded
       ? application.applied_resume.resume
       : null;
-    const submittedResumeSummary = submittedResume
+    const nextAction = scope === "continue" ? applicationNextAction(application) : "";
+    const submittedResumeSummary = nextAction
+      ? `<small class="application-row-resume">${escapeHtml(nextAction)}</small>`
+      : submittedResume
       ? `<small class="application-row-resume" title="${escapeHtml(submittedResume.display_name)}">Submitted resume: ${escapeHtml(submittedResume.display_name)}</small>`
       : !["captured", "preparing"].includes(status)
         ? '<small class="application-row-resume is-unknown">Submitted resume: Not recorded</small>'

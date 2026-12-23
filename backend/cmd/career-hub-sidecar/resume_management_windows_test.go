@@ -48,9 +48,9 @@ func resumeManagementSQL(t *testing.T, root string) {
 	for _, q := range []string{
 		"PRAGMA user_version=28",
 		`CREATE TABLE resume_library(resume_id TEXT PRIMARY KEY,display_name TEXT,relative_path TEXT,file_name TEXT,sha256 TEXT,size_bytes INTEGER,added_at TEXT,archived_at TEXT)`,
-		`CREATE TABLE application_resume_attachments(resume_id TEXT)`,
-		`CREATE TABLE job_applications(applied_resume_id TEXT)`,
-		`CREATE TABLE application_applied_resume_events(resume_id TEXT,action TEXT)`,
+		`CREATE TABLE application_resume_attachments(resume_id TEXT,job_id TEXT,attached_at TEXT)`,
+		`CREATE TABLE job_applications(job_id TEXT PRIMARY KEY,company TEXT,title TEXT,applied_resume_id TEXT,applied_resume_recorded INTEGER)`,
+		`CREATE TABLE application_applied_resume_events(event_id INTEGER PRIMARY KEY,resume_id TEXT,action TEXT,job_id TEXT,occurred_at TEXT)`,
 		`INSERT INTO resume_library VALUES('r1','Fictional Alpha','applications/resumes/r1.txt','r1.txt','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',12,'2026-01-01',NULL)`,
 		`INSERT INTO resume_library VALUES('r2','Fictional Beta','applications/resumes/r2.PDF','r2.PDF','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',12,'2026-01-02','2026-02-01')`,
 	} {

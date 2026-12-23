@@ -13,7 +13,7 @@ import {
   jobWorkflowCopy,
   renderNavigation,
 } from "./navigation.js";
-import { assessmentRecommendation, renderAssessmentSummary } from "./features/jobs.js";
+import { assessmentRecommendation, renderAssessmentSummary, rememberRecentJob, recentJobRows, renderRecentJobs } from "./features/jobs.js";
 import {
   APPLICATION_STATUS_ORDER,
   applicationStatusLabel,
@@ -578,20 +578,24 @@ async function restoreLocalRoute() {
   }
 }
 
+async function findLoadedJob(jobId) {
+  let pageCount = 0;
+  while (!state.jobs.some((job) => job.id === jobId) && state.jobsNextCursor && pageCount < 20) {
+    const previousCursor = state.jobsNextCursor;
+    await loadMoreJobs();
+    pageCount += 1;
+    if (state.jobsNextCursor === previousCursor) break;
+  }
+  return state.jobs.find((job) => job.id === jobId);
+}
+
 async function openSavedJobWorkspace(jobId, { focusMaterials = false } = {}) {
   if (!(await confirmReviewNavigation("job-library"))) return;
   state.selectedJobId = null;
   switchView("job-library");
   try {
     await loadJobs({ force: true, autoReanalyze: false });
-    let pageCount = 0;
-    while (!state.jobs.some((job) => job.id === jobId) && state.jobsNextCursor && pageCount < 20) {
-      const previousCursor = state.jobsNextCursor;
-      await loadMoreJobs();
-      pageCount += 1;
-      if (state.jobsNextCursor === previousCursor) break;
-    }
-    if (!state.jobs.some((job) => job.id === jobId)) {
+    if (!await findLoadedJob(jobId)) {
       elements.runMessage.className = "form-message error";
       elements.runMessage.textContent = "That saved job is not available in the loaded ledger page.";
       return;
@@ -646,13 +650,15 @@ function renderApplicationLedger() {
     job.valid && hasApplicationRecord(job.application)
   )).length;
   elements.applicationLedgerCount.textContent = jobs.length.toLocaleString()
-    + " shown / " + applicationCount.toLocaleString() + " saved jobs";
+    + " shown / " + applicationCount.toLocaleString() + (state.jobsNextCursor ? " loaded jobs" : " saved jobs");
+  elements.applicationLoadMoreJobs.classList.toggle("hidden", !state.jobsNextCursor);
   document.querySelectorAll("[data-application-scope]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.applicationScope === state.applicationLedgerScope));
   });
   elements.applicationLedgerList.innerHTML = renderApplicationLedgerRows(jobs, {
     selectedJobId: state.selectedJobId,
     drawerOpen: state.applicationDrawerOpen,
+    scope: state.applicationLedgerScope,
   });
 }
 
@@ -975,6 +981,9 @@ async function selectApplicationJob(jobId) {
     job.valid && job.id === jobId && hasApplicationRecord(job.application)
   ))) return;
   state.selectedJobId = jobId;
+  const recent = state.jobs.find((job) => job.id === jobId);
+  state.recentJobs = rememberRecentJob(state.recentJobs, recent);
+  state.recentApplications = rememberRecentJob(state.recentApplications, recent);
   state.applicationDrawerOpen = true;
   state.jobApplication = null;
   state.jobApplicationError = "";
@@ -1991,7 +2000,22 @@ async function saveJobRequirements() {
   }
 }
 
+function renderRecentJobLists() {
+  const hasMore = Boolean(state.jobsNextCursor);
+  const lists = [
+    [elements.recentJobs, recentJobRows(state.recentJobs, state.jobs, hasMore)],
+    [elements.recentApplications, recentJobRows(state.recentApplications, state.jobs, hasMore, {
+      acceptsJob: (job) => job.valid && hasApplicationRecord(job.application),
+    })],
+  ];
+  for (const [section, rows] of lists) {
+    section.hidden = rows.length === 0;
+    section.querySelector("ul").innerHTML = renderRecentJobs(rows);
+  }
+}
+
 function renderJobs() {
+  renderRecentJobLists();
   if (!state.jobs.length) {
     elements.jobDraftSelect.innerHTML = '<option value="">No saved job descriptions</option>';
     elements.jobDraftSelect.disabled = true;
@@ -2057,7 +2081,9 @@ function renderJobs() {
 }
 
 async function selectJob(jobId, { scroll = false, autoReanalyze = true } = {}) {
-  if (!state.jobs.some((job) => job.id === jobId)) return;
+  const job = state.jobs.find((item) => item.id === jobId);
+  if (!job) return;
+  state.recentJobs = rememberRecentJob(state.recentJobs, job);
   state.selectedJobId = jobId;
   state.jobSourcePreview = null;
   state.jobAssessment = null;
@@ -2204,7 +2230,7 @@ async function ensureViewData(viewName, { force = false } = {}) {
       }
     }
   } else if (viewName === "resume-library") {
-    await loadResumeLibraryManagement({ force });
+    await loadResumeLibraryManagement({ force: true });
   } else if (viewName === "review" || (viewName === "intake"
     && elements.resumeIntentInputs.find((input) => input.checked)?.value !== "applications")) {
     await loadResumeCollections({ force });
@@ -2221,8 +2247,9 @@ async function refreshActiveView() {
 }
 
 async function loadMoreJobs() {
-  if (!state.jobsNextCursor) return;
+  if (!state.jobsNextCursor || elements.loadMoreJobsButton.disabled) return;
   elements.loadMoreJobsButton.disabled = true;
+  elements.applicationLoadMoreJobs.disabled = true;
   try {
     const page = await api.getJobs({ cursor: state.jobsNextCursor });
     state.jobs = mergeCollection(state.jobs, page.items || [], "id");
@@ -2230,10 +2257,12 @@ async function loadMoreJobs() {
     state.jobsNextCursor = page.next_cursor || null;
     renderJobs();
   } catch (error) {
-    elements.jobLibraryMessage.className = "form-message error";
-    elements.jobLibraryMessage.textContent = formatRequestError(error);
+    const message = state.activeView === "applications" ? elements.applicationLedgerMessage : elements.jobLibraryMessage;
+    message.className = "form-message error";
+    message.textContent = formatRequestError(error);
   } finally {
     elements.loadMoreJobsButton.disabled = false;
+    elements.applicationLoadMoreJobs.disabled = false;
   }
 }
 
@@ -2654,6 +2683,7 @@ elements.resumeIntentInputs.forEach((input) => {
 setResumeIntent(elements.resumeIntentInputs.find((input) => input.checked)?.value || "vault");
 elements.loadMoreSourcesButton.addEventListener("click", loadMoreSources);
 elements.loadMoreJobsButton.addEventListener("click", loadMoreJobs);
+elements.applicationLoadMoreJobs.addEventListener("click", loadMoreJobs);
 elements.jobSourceFile.addEventListener("change", loadJobSourceFile);
 elements.jobSourceText.addEventListener("input", () => {
   updateJobCharacterCount();
@@ -2664,6 +2694,26 @@ elements.jobSourceText.addEventListener("input", () => {
 elements.createJobButton.addEventListener("click", () => createJobDraft("captured"));
 elements.createAppliedJobButton.addEventListener("click", () => createJobDraft("applied"));
 elements.jobDraftSelect.addEventListener("change", (event) => selectJob(event.target.value));
+elements.recentJobs.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-recent-job-id]");
+  if (!button) return;
+  if (state.jobs.some((job) => job.id === button.dataset.recentJobId)) {
+    await selectJob(button.dataset.recentJobId, { autoReanalyze: false });
+  } else {
+    await openSavedJobWorkspace(button.dataset.recentJobId);
+  }
+});
+elements.recentApplications.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-recent-job-id]");
+  if (!button) return;
+  const job = await findLoadedJob(button.dataset.recentJobId);
+  if (job?.valid && hasApplicationRecord(job.application)) {
+    await selectApplicationJob(job.id);
+  } else {
+    elements.applicationLedgerMessage.className = "form-message application-ledger-message error";
+    elements.applicationLedgerMessage.textContent = "That saved job is not available in the loaded ledger page.";
+  }
+});
 elements.loadJobSourceButton.addEventListener("click", loadSelectedJobSource);
 elements.reanalyzeJobButton.addEventListener("click", () => reanalyzeSelectedJob());
 elements.jobWorkspaceTabButtons.forEach((button, index) => {
@@ -2923,7 +2973,7 @@ async function initialize() {
     initProfile({ ensureViewData });
     initEducation();
     initIntakeReview({ loadResumeCollections, navigateToView, openSkillQuickAction });
-    initResumeLibrary({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument });
+    initResumeLibrary({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace });
     initApplicationMaterials({ closeApplicationDrawer, confirmReviewNavigation, coverLetterSummary, selectJob, switchView });
     initJobInstructions({ loadSelectedJobSource });
     initJobDigest({ hideJobEditForm });
