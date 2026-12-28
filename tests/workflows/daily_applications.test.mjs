@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { before, after, test } from "node:test";
 import { chromium } from "playwright";
@@ -204,6 +205,24 @@ test("daily starts, review and later handoff stay separate from submissions", { 
       assert.equal(await daily.evaluate(el => el.scrollWidth<=el.clientWidth+1),true);
       await shot("russian.png");
       await page.evaluate(() => window.CareerHubLocale.applyPreference("en"));
+    });
+    await step("set aside a carried card when the service omits it from today's results",async () => {
+      // Model an older date-only reservation in this isolated test Home.
+      const file = path.join(home,"career_vault","daily_applications.json");
+      const state = JSON.parse(await fs.readFile(file,"utf8"));
+      const carried = state.items.find((i) => i.job_id === jobs.three);
+      carried.day = new Date(Date.parse(carried.day) - 86400000).toISOString().slice(0,10);
+      delete carried.started_at;
+      await fs.writeFile(file,JSON.stringify(state));
+      await page.locator("#daily-refresh").click();
+      await idle();
+      assert.ok((await item(jobs.three).innerText()).includes(carried.day));
+      page.once("dialog",dialog => dialog.accept());
+      await item(jobs.three).locator("[data-act=skip]").click();
+      await idle();
+      assert.equal(await item(jobs.three).count(),0);
+      assert.match(await page.locator("#daily-message").innerText(),/Job set aside/);
+      assert.match(await page.locator("#daily-summary").innerText(),/0 to review/);
     });
   }));
 

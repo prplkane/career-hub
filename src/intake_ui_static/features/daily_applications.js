@@ -431,13 +431,16 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
         saved.set(id,{ ...local,answers:current.questions.map((q) => q.answer) });
       }
       const next = view.items.find((i) => i.status === "review" && i.job_id !== id);
-      const complete = current.status === "submitted" || action === "skip";
+      // The server omits closed cards from earlier days. A successful
+      // confirmation can therefore remove the card from this response.
+      const submitted = action === "confirm" || current?.status === "submitted";
+      const complete = submitted || action === "skip";
       const advance = action === "answer" && current.status === "ready" && !saved.has(id);
       if (advance || complete) el.open = false;
       const focus = (advance || complete) && next ? next.job_id : complete ? "" : id;
       draw(focus);
-      if (current.status === "submitted") await refreshLedger();
-      note(current.status === "submitted" ? "Submission recorded." : action === "skip" ? "Job set aside." :
+      if (submitted) await refreshLedger();
+      note(submitted ? "Submission recorded." : action === "skip" ? "Job set aside." :
         advance ? "Answers saved. Ready for handoff." : "Queue updated.");
       if (focus) Array.from(cards.children).find((node) => node.dataset.job === focus)?.querySelector("summary")?.focus();
     });
