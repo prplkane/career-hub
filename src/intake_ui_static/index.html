@@ -866,7 +866,7 @@
             <nav class="job-feed-mode-switch" aria-label="Job Feed mode">
               <button type="button" data-discovery-mode="feed" aria-pressed="true" data-tooltip="Review every opportunity collected by the enabled discovery sources.">Feed</button>
               <button type="button" data-discovery-mode="email" aria-pressed="false" data-tooltip="Import job-alert email files and review email-source setup.">Email</button>
-              <button type="button" data-discovery-mode="watchers" aria-pressed="false" data-tooltip="Review the planned precision-watcher workflow.">Watchers <span class="coming-soon-inline">Soon</span></button>
+              <button type="button" data-discovery-mode="watchers" aria-pressed="false" data-tooltip="Check a public Greenhouse board for matching jobs.">Watchers</button>
             </nav>
 
             <div class="job-feed-surface" data-discovery-surface="feed">
@@ -1098,16 +1098,26 @@
             </div>
 
             <div class="job-feed-surface" data-discovery-surface="watchers" hidden>
-              <div class="watchers-placeholder">
-                <p class="section-kicker">Planned producer</p>
-                <h2>Precision website watchers</h2>
-                <p>Add approved company or niche job-board URLs, run bounded checks, and send new postings into this same Feed. The watcher will not create a parallel job list.</p>
-                <div class="watcher-roadmap-list">
-                  <div><strong>Website registry</strong><span>URL, source policy, cadence, and last successful check</span></div>
-                  <div><strong>Layered retrieval</strong><span>Public page first; browser-assisted fallback only when explicitly allowed</span></div>
-                  <div><strong>Run history</strong><span>New, changed, failed, and duplicate counts without private page content in logs</span></div>
-                </div>
-                <span class="coming-soon-badge">Coming soon</span>
+              <div class="board-check">
+                <h2>Check a Greenhouse board</h2>
+                <p>Look for open roles at one employer. Matches go to Job Feed for review. The check does not start applications.</p>
+                <form id="board-check" autocomplete="off">
+                  <label>Greenhouse board token<input name="token" required maxlength="80" pattern="[a-zA-Z0-9_\-]{1,80}" placeholder="example"></label>
+                  <label>Employer name<input name="company" required maxlength="160" placeholder="Example Co"></label>
+                  <small>For job-boards.greenhouse.io/example, enter example. Only the board token goes to Greenhouse.</small>
+                  <label>Titles containing<input name="titles" required maxlength="500" placeholder="Engineer, Analyst"></label>
+                  <label>Locations containing<input name="location" maxlength="300" placeholder="Remote, Seattle"></label>
+                  <label>Exclude titles containing<input name="exclude" maxlength="500" placeholder="Senior, Principal"></label>
+                  <small>Separate alternatives with commas. A check can import up to 10 matches.</small>
+                  <div class="daily-actions">
+                    <button type="submit" class="primary-button" id="board-run">Check now</button>
+                    <button type="button" class="secondary-button" id="board-open-feed">Open Job Feed</button>
+                    <button type="button" class="text-button" id="board-enabled" hidden>Disable board</button>
+                    <button type="button" class="text-button" id="board-forget" hidden>Forget board</button>
+                  </div>
+                </form>
+                <div class="daily-message" id="board-message" role="status"></div>
+                <div id="board-result"></div>
               </div>
             </div>
           </section>
@@ -1188,6 +1198,51 @@
           </section>
 
           <section class="section-block application-ledger-section workflow-hidden" id="application-ledger-workflow">
+            <details id="daily-applications" class="daily-panel">
+              <summary>
+                <strong>Daily applications</strong>
+                <span id="daily-summary">Set a daily limit and review your queue</span>
+              </summary>
+              <div class="daily-body">
+                <form id="daily-settings" autocomplete="off">
+                  <div class="daily-controls">
+                    <label><span>Starts (1–100)</span><input id="daily-limit" type="number" min="1" max="100" required value="5"></label>
+                    <label><span>Count starts over</span>
+                      <select id="daily-window">
+                        <option value="rolling">Rolling 24 hours</option>
+                        <option value="calendar">Local calendar day</option>
+                      </select>
+                    </label>
+                    <label><span>Also include saved titles containing</span><input id="daily-titles" maxlength="500" placeholder="e.g. Software Engineer, Data Analyst"></label>
+                    <button type="submit" class="primary-button" id="daily-start">Start now</button>
+                    <button type="button" class="secondary-button" id="daily-refresh">Refresh</button>
+                  </div>
+                  <p>Jobs marked Apply come first. Leave titles blank to use only those jobs. Separate title matches with commas.</p>
+                  <details id="daily-options">
+                    <summary>Preparation settings</summary>
+                    <div class="daily-options-grid">
+                      <label><span>Exclude companies or titles containing</span><input id="daily-exclude" maxlength="500" placeholder="e.g. Senior, Principal"></label>
+                      <label><span>Default resume for email</span><select id="daily-resume"><option value="">Choose a Resume Version</option></select></label>
+                      <label class="daily-wide"><span>What you bring to your target roles</span><input id="daily-intro" maxlength="1500" placeholder="Optional wording for short answers. Review each draft before use."></label>
+                      <label class="daily-check"><input type="checkbox" id="daily-enabled">Start new matches daily while the app is open</label>
+                      <label class="daily-check"><input type="checkbox" id="daily-greenhouse">Read public questions from saved Greenhouse links</label>
+                      <div class="daily-actions daily-wide">
+                        <button type="submit" class="secondary-button" id="daily-save-settings">Save settings</button>
+                        <button type="button" class="text-button" id="daily-delivery-settings" aria-controls="interface-settings-panel">Email submission settings</button>
+                      </div>
+                    </div>
+                  </details>
+                </form>
+                <div class="daily-actions">
+                  <span id="daily-mode"></span>
+                  <span id="daily-next" hidden><span>Next slot</span> · <time translate="no"></time></span>
+                  <span id="daily-backlog" hidden>500 open applications. Finish one or set one aside to continue.</span>
+                  <button type="button" class="text-button" id="daily-pause" hidden>Pause daily starts</button>
+                </div>
+                <div class="daily-message" role="status" id="daily-message"></div>
+                <div id="daily-cards"></div>
+              </div>
+            </details>
             <div class="application-ledger-toolbar">
               <label class="application-ledger-search" for="application-ledger-search">
                 <span>Find application</span>
@@ -2079,9 +2134,9 @@
           </div>
         </details>
         <details class="help-disclosure">
-          <summary><span><strong>Website watchers</strong><small>Planned precision monitoring for selected sources.</small></span><span class="help-availability is-planned">Planned</span></summary>
+          <summary><span><strong>Website watchers</strong><small>Check a public Greenhouse board.</small></span></summary>
           <div class="help-disclosure-content">
-            <p>Website watchers are not implemented yet. The Watchers tab explains the planned bounded workflow and has no active controls. Use the browser extension or email import/sync today.</p>
+            <p>In Job Feed, open Watchers and enter a board token and title filters. Check now imports matches for review. Save a reviewed posting to make it available to Daily applications.</p>
           </div>
         </details>
         <details class="help-disclosure">
@@ -2127,6 +2182,24 @@
             </select>
           </label>
         </div>
+      </section>
+      <section class="settings-section" id="daily-delivery" aria-labelledby="daily-delivery-title">
+        <div class="settings-section-heading">
+          <h3 id="daily-delivery-title">Unattended submission</h3>
+          <p>Optional email delivery for this session. Closing the app, pausing or changing preparation settings turns it off.</p>
+        </div>
+        <label class="daily-check"><input type="checkbox" id="daily-allow">Allow applications by email</label>
+        <form id="daily-authorize" class="daily-authorize" autocomplete="off" hidden>
+          <p>Enable daily starts and choose an active PDF in Applications. Only new jobs marked Apply with an approved employer and address can send automatically. Older drafts and answers always need confirmation.</p>
+          <label>Employer and recipient, one pair per line<textarea id="daily-rules" rows="3" required maxlength="3200" placeholder="Example Co | jobs@example.com"></textarea></label>
+          <label>Gmail address from your profile<input id="daily-sender" type="email" required maxlength="254"></label>
+          <label>Gmail app password<input id="daily-password" type="password" required maxlength="32" autocomplete="new-password"></label>
+          <p>Use a separate sending account. An app password grants account access. It stays in memory for this session. Never use the job alert mailbox.</p>
+          <label class="daily-check"><input type="checkbox" required id="daily-confirm">Send my selected PDF to the approved recipients without asking again this session.</label>
+          <button type="submit" class="primary-button">Enable for this session</button>
+        </form>
+        <div id="daily-authorized" translate="no" hidden></div>
+        <div class="daily-message" role="status" id="daily-authorization-message"></div>
       </section>
       <section class="settings-section local-data-settings" id="runtime-storage-note" title="Loading active Career Hub Data Home" aria-labelledby="local-data-settings-title">
         <div class="settings-section-heading">

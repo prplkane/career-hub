@@ -25,6 +25,8 @@ var staticFiles = func() map[string]staticFile {
 	for _, name := range []string{"IBMPlexSans-Regular.woff2", "IBMPlexSans-SemiBold.woff2", "IBMPlexSans-Bold.woff2", "IBMPlexMono-Regular.woff2", "IBMPlexMono-Bold.woff2"} {
 		files["/fonts/"+name] = staticFile{"fonts/" + name, "font/woff2"}
 	}
+	files["/features/daily_applications.js"] = staticFile{"features/daily_applications.js", "text/javascript; charset=utf-8"}
+	files["/features/board_check.js"] = staticFile{"features/board_check.js", "text/javascript; charset=utf-8"}
 	return files
 }()
 

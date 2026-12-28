@@ -11,8 +11,9 @@ claim what you can back up.
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 Everything runs on your computer. There is no account, no cloud sync and no
-telemetry, and the app itself makes no AI API calls. Your data stays in a
-private folder that only your Windows account can read.
+telemetry, and the app itself makes no AI API calls. Career records live in
+your private Data Home. Optional board reads and email delivery are described
+in [Daily applications](docs/guides/daily_applications.md).
 
 ## What it does
 
@@ -26,6 +27,10 @@ private folder that only your Windows account can read.
 - **Application materials.** Build a job-specific resume plan and cover letter
   from approved evidence, edit them in constrained editors that flag stale or
   unsupported claims, and export DOCX, PDF or plain text.
+- **Daily applications.** Limit new starts over a rolling 24 hours or
+  a local calendar day. Review outstanding questions by employer. A manual Greenhouse
+  check brings matching postings into Job Feed. Submission is manual by
+  default, with an optional session setting for approved application emails.
 - **Application tracking.** A ledger records each application's status,
   materials and history, with explicit backup and restore.
 - **Data Home encryption.** Windows-account unlock, a printable recovery key
@@ -87,8 +92,11 @@ Engineering practices:
 
 ## Product scope
 
-Career Hub is deliberate about what it will not do: no scraping, no
-auto-apply, and no candidate facts the user has not approved.
+Career Hub uses approved candidate facts. Board checks use a public read
+API. The app does not crawl arbitrary sites, sign into employer portals,
+complete assessments or submit web forms. Optional unattended delivery is
+limited to new jobs marked Apply with simple resume-only email instructions,
+an approved employer and recipient, and a selected PDF.
 
 Adding a resume offers two paths. **Update Career Vault** runs extraction,
 review and explicit approval. **Save for applications** stores the resume as

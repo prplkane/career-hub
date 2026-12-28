@@ -11,6 +11,7 @@ coding agents that work with it through `career-hub-agent`. Start with
 | [Private data](guides/private_data.md) | Where personal data lives, what is never committed, repairing Data Home permissions |
 | [Data Home encryption and recovery](guides/data_home_encryption.md) | Enabling encryption, portable backups, recovery and protection limits |
 | [Agent workflows](guides/agent_workflows.md) | The `career-hub-agent` commands, their boundaries and the repo skills |
+| [Daily applications](guides/daily_applications.md) | Daily starts, employer review cards, Greenhouse checks and optional application emails |
 | [Application session prompt](guides/application_session_prompt.md) | The prompt and execution contract for an agent-assisted application |
 | [Application materials](guides/application_materials.md) | Tailored resume and cover-letter editing, storage and export |
 | [Application text workbench](guides/application_text_workbench.md) | Job-specific answers, messages and follow-ups written during an application |

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"careerhub.local/backend/internal/applications/daily"
 	"careerhub.local/backend/internal/discovery/publicjobresolver"
 	"careerhub.local/backend/internal/email/emaildiagnostics"
 	"careerhub.local/backend/internal/email/emailimport"
@@ -59,6 +60,7 @@ type ApplicationError struct{ Code, Category string }
 // ApplicationActions contains fixed first-party callbacks, not a general RPC or
 // file-serving capability. The existing native services remain the only writers.
 type ApplicationActions struct {
+	Daily        func(context.Context, daily.Request) (json.RawMessage, error)
 	Static       func(context.Context, string) ([]byte, error)
 	Runtime      func(context.Context) (json.RawMessage, error)
 	Profile      func(context.Context, string, map[string]any, string) (*ApplicationOutcome, *ApplicationError)
@@ -142,7 +144,7 @@ func NewApplication(port int, version string, registry Registry, vault Vault, do
 
 func applicationRoute(path string) bool {
 	switch path {
-	case "/api/demand-gaps":
+	case "/api/daily-applications", "/api/demand-gaps":
 		return true
 	case "/api/email-connection/reconnect", "/api/discoveries/email-imports", "/api/vault/setup/preview", "/api/vault/setup/import", VaultExportPath:
 		return true
@@ -154,6 +156,10 @@ func applicationRoute(path string) bool {
 
 func (h *handler) serveApplication(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if path == "/api/daily-applications" {
+		h.serveDaily(w, r)
+		return
+	}
 	if path == "/api/vault/setup/preview" || path == "/api/vault/setup/import" {
 		h.serveVaultSetup(w, r)
 		return
@@ -440,6 +446,12 @@ func (h *handler) applicationCallUnlockedWithStatus(w http.ResponseWriter, ctx c
 func applicationFailure(w http.ResponseWriter, out *ApplicationOutcome, code string, category ...string) {
 	status := http.StatusInternalServerError
 	switch code {
+	case "DAILY_INVALID", "DAILY_AUTHORIZATION":
+		status = 400
+	case "DAILY_UNAVAILABLE":
+		status = 503
+	case "DAILY_CHANGED", "DAILY_CAPACITY":
+		status = 409
 	case "PUBLIC_JOB_RESOLUTION_STALE", "PUBLIC_JOB_RESOLUTION_NOT_ELIGIBLE":
 		status = 409
 	case "PUBLIC_JOB_RESOLUTION_DIAGNOSTIC_FAILED":
