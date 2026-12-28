@@ -10,6 +10,13 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- [Daily applications](docs/guides/daily_applications.md) adds a local daily
+  start limit, employer review cards, saved answers, a submission summary and
+  optional public Greenhouse questions. Job Feed can check one Greenhouse
+  board on request. A separate, default-off session setting can send approved
+  application emails with a selected PDF. Existing Homes start with these
+  options off and create the queue on first use.
+
 - Resume Library shows the applications that selected or submitted each version, including historical submissions after a correction.
 
 - Experience, Projects and Education keep unsaved entries across navigation

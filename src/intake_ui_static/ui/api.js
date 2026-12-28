@@ -682,6 +682,11 @@ export class CareerHubApiClient {
     }
   }
 
+  dailyApplications(request) {
+    const path = "/api/daily-applications";
+    return request ? this.json(path, "POST", request, { signal: AbortSignal.timeout(45_000) }) : this.request(path);
+  }
+
   getApplication(jobId) {
     return this.request(jobPath(jobId, "/application"));
   }

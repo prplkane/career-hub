@@ -140,6 +140,9 @@ export function renderApplicationLedgerRows(jobs, { selectedJobId, drawerOpen, s
     const submittedResume = application.applied_resume?.recorded
       ? application.applied_resume.resume
       : null;
+    const daily = ["captured", "reviewed"].includes(status) && !application.applied_resume?.recorded
+      ? `<button type="button" class="text-button daily-intent" data-daily-intent="${escapeHtml(job.id)}" aria-pressed="${application.decision === "apply"}">${application.decision === "apply" ? "Mark Skip" : "Mark Apply"}</button>`
+      : "";
     const nextAction = scope === "continue" ? applicationNextAction(application) : "";
     const submittedResumeSummary = nextAction
       ? `<small class="application-row-resume">${escapeHtml(nextAction)}</small>`
@@ -149,7 +152,7 @@ export function renderApplicationLedgerRows(jobs, { selectedJobId, drawerOpen, s
         ? '<small class="application-row-resume is-unknown">Submitted resume: Not recorded</small>'
         : "";
     return `<div class="application-row${selected ? " is-selected" : ""}" role="listitem" data-application-job-id="${escapeHtml(job.id)}" tabindex="0">
-      <div class="application-row-main"><strong${job.company ? ' translate="no"' : ""}>${escapeHtml(job.company || "Company not identified")}</strong><span${job.title ? ' translate="no"' : ""}>${escapeHtml(job.title || "Role not identified")}</span>${submittedResumeSummary}</div>
+      <div class="application-row-main"><strong${job.company ? ' translate="no"' : ""}>${escapeHtml(job.company || "Company not identified")}</strong><span${job.title ? ' translate="no"' : ""}>${escapeHtml(job.title || "Role not identified")}</span>${submittedResumeSummary}${daily}</div>
       <div class="application-row-stage"><select class="application-inline-status" data-application-job-id="${escapeHtml(job.id)}" data-previous-status="${escapeHtml(status)}" aria-label="Stage for ${escapeHtml(role)}">${applicationStatusOptions(status)}</select></div>
       <span class="application-row-location" title="${escapeHtml(location)}"${hasLocation ? ' translate="no"' : ""}>${escapeHtml(location)}${workplace}</span>
       <span class="application-row-activity">${escapeHtml(formatTime(updatedAt))}</span>

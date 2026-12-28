@@ -8,6 +8,7 @@ import (
 
 	"careerhub.local/backend/internal/applications/applicationhelper"
 	"careerhub.local/backend/internal/applications/applicationwrite"
+	"careerhub.local/backend/internal/applications/daily"
 	"careerhub.local/backend/internal/diagnosticslog"
 	"careerhub.local/backend/internal/discovery/publicjobresolver"
 	"careerhub.local/backend/internal/email/emailconnection"
@@ -97,7 +98,18 @@ func preparedApplicationWithPublicFetcher(w *readonly.Workspace, start protocol.
 		}
 		return out, problem
 	}
+	home, homeErr := w.StartupHome()
+	dailyActions := dailyOwners{w: w, helper: helper}
+	if homeErr == nil {
+		dailyActions.writer = applicationwrite.New(start.DataRoot).PinnedToHome(home).PinnedToResources(start.ResourceRoot)
+	}
 	actions := httpapi.ApplicationActions{Static: w.StaticAsset, Runtime: w.RuntimeInfo,
+		Daily: daily.New(start.DataRoot, func() error {
+			if dailyActions.writer == nil {
+				return daily.ErrUnavailable
+			}
+			return w.CheckAdmission()
+		}, dailyActions).Run,
 		AgentContext: agentContextAction(w, start),
 		AgentAnalyze: agentContextAction(w, start),
 		AgentPrepare: agentPrepareAction(w, start),

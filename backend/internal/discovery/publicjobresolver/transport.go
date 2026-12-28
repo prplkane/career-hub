@@ -28,6 +28,7 @@ type HTMLResponse struct {
 type target struct {
 	url, scheme, host, request string
 	port                       string
+	jsonBoard                  bool
 	addresses                  []netip.Addr
 }
 type transport struct {
@@ -134,6 +135,10 @@ func pinnedResponseWithDial(ctx context.Context, x target, address netip.Addr, d
 	}
 	roundTrip := &http.Transport{Proxy: nil, DialContext: dial, DialTLSContext: dial, DisableCompression: true, DisableKeepAlives: true, ResponseHeaderTimeout: operationTimeout, MaxResponseHeaderBytes: 1 << 20, ForceAttemptHTTP2: false}
 	req := &http.Request{Method: "GET", URL: &url.URL{Scheme: x.scheme, Host: x.host, Opaque: x.request}, Host: x.host, Header: http.Header{"User-Agent": {userAgent}, "Accept": {"text/html"}, "Accept-Encoding": {"identity"}, "Connection": {"close"}}, Close: true}
+	if x.jsonBoard {
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", "CareerHub/1.0 (public job board questions)")
+	}
 	response, err := roundTrip.RoundTrip(req.WithContext(ctx))
 	close := func() {
 		if response != nil && response.Body != nil {

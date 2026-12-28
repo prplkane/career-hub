@@ -1,4 +1,5 @@
 import { api } from "./ui/api.js";
+import { initDailyApplications } from "./features/daily_applications.js";
 import { initializeConnectivity } from "./ui/connectivity.js";
 import {
   createSearchableCombobox,
@@ -2122,7 +2123,7 @@ function mergeCollection(existing, incoming, key) {
   return [...merged.values()];
 }
 
-async function loadJobs({ force = false, autoReanalyze = true } = {}) {
+async function loadJobs({ force = false, autoReanalyze = true, listOnly = false } = {}) {
   if (!jobsLoaded || force) {
     const jobsPage = await api.getJobs();
     state.jobs = jobsPage.items || [];
@@ -2131,6 +2132,7 @@ async function loadJobs({ force = false, autoReanalyze = true } = {}) {
     jobsLoaded = true;
   }
   renderJobs();
+  if (listOnly) return;
   const selectedJob = state.jobs.find((job) => job.id === state.selectedJobId);
   if (state.activeView === "job-library" && autoReanalyze && api.capabilities.job_reanalysis_revision !== true && selectedJob?.status === "draft" && selectedJob.analysis_stale) {
     await reanalyzeSelectedJob({ automatic: true });
@@ -2981,6 +2983,15 @@ async function initialize() {
     loadSkillsRegistryLayoutPreference();
     loadDemandGapsPeriodPreference();
     await loadRuntimeInfo();
+    initDailyApplications({
+      openSavedJobWorkspace, loadDiscoveries,
+      refreshLedger: () => {
+        jobsLoaded = false;
+        if (state.activeView === "applications" && !state.applicationDrawerOpen) {
+          return loadJobs({ listOnly: true });
+        }
+      },
+    });
     // An explicit link always wins. A plain launch can also come from an older
     // install that remembered Jobs before the user set up their Vault.
     const checkSetup = !window.location.hash && storedLastView() !== "profile"

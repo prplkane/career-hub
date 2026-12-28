@@ -564,13 +564,13 @@
 }
 
 .email-mode-intro h2,
-.watchers-placeholder h2 {
+.board-check h2 {
   margin: 3px 0 7px;
   font-size: var(--text-lg);
 }
 
 .email-mode-intro p:not(.section-kicker),
-.watchers-placeholder > p:not(.section-kicker) {
+.board-check > p {
   max-width: 720px;
   margin: 0;
   color: var(--muted);
@@ -708,37 +708,52 @@
   font-size: var(--text-xs);
 }
 
-.watchers-placeholder {
-  position: relative;
-  min-height: 420px;
+.board-check {
   border: 1px solid var(--border);
   background: var(--surface);
-  padding: 34px;
+  padding: var(--space-5);
 }
 
-.watchers-placeholder > .coming-soon-badge {
-  position: absolute;
-  top: 24px;
-  right: 24px;
-}
-
-.watcher-roadmap-list {
+#board-check {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
   max-width: 760px;
-  margin-top: 28px;
-  border-top: 1px solid var(--border);
+  margin-top: var(--space-5);
 }
 
-.watcher-roadmap-list > div {
+#board-check label {
   display: grid;
-  grid-template-columns: minmax(150px, .5fr) minmax(0, 1fr);
-  gap: 20px;
-  border-bottom: 1px solid var(--border);
-  padding: 15px 0;
+  gap: var(--space-2);
+  font-size: var(--text-base);
 }
 
-.watcher-roadmap-list span {
+#board-check input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2);
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+#board-check small,
+#board-check .daily-actions {
+  grid-column: 1 / -1;
+}
+
+#board-check small,
+#board-result {
   color: var(--muted);
+  line-height: var(--line-height-base);
+}
+
+#board-result:not(:empty) {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
 }
 
 @media (max-width: 1400px) {
@@ -850,7 +865,7 @@
 
   .job-feed-metadata,
   .email-sync-facts,
-  .watcher-roadmap-list > div {
+  #board-check {
     grid-template-columns: 1fr;
   }
 
@@ -959,13 +974,8 @@
     flex-direction: column;
   }
 
-  .watchers-placeholder {
-    padding: 24px 18px;
-  }
-
-  .watchers-placeholder > .coming-soon-badge {
-    position: static;
-    margin-top: 20px;
+  .board-check {
+    padding: var(--space-4);
   }
 }
 

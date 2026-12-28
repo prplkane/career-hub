@@ -4,8 +4,9 @@ Career Hub is a local-first desktop app for a human-assisted job search. It can 
 Career Vault facts, digest saved job descriptions, review deterministic matches,
 build an evidence-backed tailored resume, attach the resume actually used, and track
 application status. It also provides constrained, evidence-backed resume and
-cover-letter editors with local DOCX, PDF, and TXT export. It does not call an
-AI API or submit applications.
+cover-letter editors with local DOCX, PDF, and TXT export. It makes no AI API calls.
+Submission is manual by default. You can enable a limited email option for
+one session.
 
 ## Start The App
 
@@ -185,6 +186,21 @@ evidence-coverage band, compact demand insights, and a searchable detailed
 list over distinct saved jobs. Selecting a skill opens read-only demand and job
 context before the explicit link to its existing Skills evidence view; the page
 does not edit vocabulary or Career Vault records.
+
+## Start a daily batch
+
+1. Open **Applications → Daily applications**. Set how many new applications
+   to start today. Mark saved jobs **Apply** or add title matches. Click
+   **Start today**. An unresolved card stays in the queue overnight.
+2. In **Preparation settings**, optionally start new matches while the app
+   stays open. Public questions for Greenhouse links have a separate switch.
+3. Open the same panel in the evening. Review the questions under each
+   company, finish any required employer steps and save your answers.
+   **Ready for handoff** still needs delivery. Record an external submission
+   only after it happened.
+
+See [Daily applications](docs/guides/daily_applications.md) for the optional
+board check, email delivery, recovery and what counts toward the limit.
 
 ## Daily Application Loop
 
