@@ -8,6 +8,25 @@ import (
 	"careerhub.local/backend/internal/applications/daily"
 )
 
+func TestDailyLimitWindowContract(t *testing.T) {
+	const path = "/api/daily-applications"
+	h, ui, _ := applicationFixture(t)
+	var configs []daily.Settings
+	h.(*handler).application.Daily = func(_ context.Context, q daily.Request) (json.RawMessage, error) {
+		configs = append(configs, *q.Settings)
+		return json.RawMessage(`{}`), nil
+	}
+	const prefix = `{"action":"configure","revision":0,"settings":{"enabled":false,"limit":100,"titles":"","exclude":"","greenhouse":false,"resume_id":"","introduction":""`
+	for _, bad := range []string{`,"rolling":null`, `,"rolling":1`, `,"Rolling":true`, `,"rolling":true,"rolling":false`, `,"rolling":false,"Rolling":true`} {
+		response(t, h, materialPost(path, ui, prefix+bad+"}}"), 400)
+	}
+	response(t, h, materialPost(path, ui, prefix+"}}"), 200)
+	response(t, h, materialPost(path, ui, prefix+`,"rolling":true}}`), 200)
+	if len(configs) != 2 || configs[0].Rolling || !configs[1].Rolling || configs[1].Limit != 100 {
+		t.Fatal("unexpected limits")
+	}
+}
+
 func TestDailyRouteUIOnly(t *testing.T) {
 	const path = "/api/daily-applications"
 	h, ui, _ := applicationFixture(t)

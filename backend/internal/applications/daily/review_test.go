@@ -39,6 +39,7 @@ func TestManualConfirmationAndSourceChanges(t *testing.T) {
 	f := fixture()
 	f.job("one", "Start date?")
 	s := f.service()
+	act(t, s, Request{Action: "configure", Settings: &Settings{Limit: 5, Rolling: false}})
 	v := act(t, s, Request{Action: "run"})
 	confirmation := Request{Action: "confirm", JobID: "one", Revision: v.Revision}
 	if _, e := s.Run(t.Context(), confirmation); e != ErrInvalid {
@@ -73,6 +74,7 @@ func TestGreenhouseDuplicateAndSkipRollover(t *testing.T) {
 	f.data[0].URL = "https://boards.greenhouse.io/firm/jobs/125?gh_src=a"
 	f.data[1].URL = "https://job-boards.greenhouse.io/firm/jobs/125/?tracking=abc#apply"
 	s := f.service()
+	act(t, s, Request{Action: "configure", Settings: &Settings{Limit: 5, Rolling: false}})
 	if v := act(t, s, Request{Action: "run"}); v.More || v.Started != 1 {
 		t.Fatal("duplicate counted")
 	}
@@ -80,6 +82,10 @@ func TestGreenhouseDuplicateAndSkipRollover(t *testing.T) {
 	f.now = f.now.Add(time.Hour)
 	if v := act(t, s, Request{Action: "run"}); v.Started != 0 || len(v.Items) > 0 || f.prepared != 1 {
 		t.Fatal("duplicate started after midnight")
+	}
+	act(t, s, Request{Action: "configure", Settings: &Settings{Limit: 5, Rolling: true}})
+	if v := act(t, s, Request{Action: "run"}); v.Started != 1 || len(v.Items) > 0 || f.prepared != 1 {
+		t.Fatal("switching to rolling lost the receipt or reopened a duplicate")
 	}
 }
 

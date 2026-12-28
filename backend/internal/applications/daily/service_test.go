@@ -213,7 +213,7 @@ func TestFiltersDuplicateAndBound(t *testing.T) {
 	f.data[6].Applied = true
 	f.data[7].Status = "preparing"
 	s := f.service()
-	for _, limit := range []int{-1, 0, 26} {
+	for _, limit := range []int{-1, 0, MaxLimit + 1, 500} {
 		if _, e := s.Run(t.Context(), Request{Action: "configure", Settings: &Settings{Limit: limit}}); e != ErrInvalid {
 			t.Fatal("invalid daily limit")
 		}

@@ -189,9 +189,10 @@ does not edit vocabulary or Career Vault records.
 
 ## Start a daily batch
 
-1. Open **Applications → Daily applications**. Set how many new applications
-   to start today. Mark saved jobs **Apply** or add title matches. Click
-   **Start today**. An unresolved card stays in the queue overnight.
+1. Open **Applications → Daily applications**. Choose 1–100 new starts
+   over a rolling 24 hours or a local calendar day. Mark saved jobs
+   **Apply** or add title matches, then click **Start now**. Unresolved
+   cards stay in the queue overnight.
 2. In **Preparation settings**, optionally start new matches while the app
    stays open. Public questions for Greenhouse links have a separate switch.
 3. Open the same panel in the evening. Review the questions under each

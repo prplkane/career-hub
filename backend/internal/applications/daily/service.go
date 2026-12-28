@@ -127,7 +127,7 @@ func (s *Service) Run(ctx context.Context, q Request) (json.RawMessage, error) {
 			}
 		}
 		if q.Action != "refresh" {
-			more, err = r.step(ctx, jobs, now)
+			more, err = r.step(ctx, jobs, s.now())
 		}
 	case "deliver":
 		i := r.find(q.JobID)
@@ -193,8 +193,10 @@ func (s *Service) Run(ctx context.Context, q Request) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	day, started, _ := r.summary(now)
-	v := View{State: r.State, Today: day, Started: started, More: more, Armed: s.armed != nil}
+	quota := r.quota(s.now())
+	day := quota.day
+	v := View{State: r.State, Today: day, Started: quota.started, NextStartAt: quota.next,
+		QueueFull: quota.open >= maxOpen, More: more && quota.open < maxOpen, Armed: s.armed != nil}
 	if s.armed != nil {
 		v.Allowlist = s.armed.rules
 		v.Sender = s.armed.sender
@@ -273,6 +275,7 @@ func (r *run) reconcile(ctx context.Context, jobs []Job, now time.Time) bool {
 		byID[j.ID] = j
 	}
 	changed := false
+	today := now.Format(time.DateOnly)
 	keep := r.Items[:0]
 	for _, i := range r.Items {
 		j, ok := byID[i.JobID]
@@ -300,15 +303,14 @@ func (r *run) reconcile(ctx context.Context, jobs []Job, now time.Time) bool {
 			i.block("source")
 			changed = true
 		}
-		// The ledger itself excludes closed and already prepared jobs. Keep
-		// only today's receipts and exceptions that could otherwise restart.
-		if i.Status == "skipped" && i.Day != now.Format(time.DateOnly) && (!ok || !active(j) || j.Status == "preparing") {
-			changed = true
-			continue
-		}
-		if i.Status == "submitted" && i.Day != now.Format(time.DateOnly) && i.Submitted != now.Format(time.DateOnly) && ok && j.Applied {
-			changed = true
-			continue
+		// Switching windows must not free a recent start. Keep its minimal
+		// receipt until both windows expire, even when hidden from this view.
+		if i.Day != today && (i.Status == "skipped" || i.Status == "submitted") && i.rollingExpiry(now.Location()) <= now.UnixMilli() {
+			if i.Status == "skipped" && (!ok || !active(j) || j.Status == "preparing") ||
+				i.Status == "submitted" && i.Submitted != today && ok && j.Applied {
+				changed = true
+				continue
+			}
 		}
 		keep = append(keep, i)
 	}
@@ -317,7 +319,8 @@ func (r *run) reconcile(ctx context.Context, jobs []Job, now time.Time) bool {
 }
 
 func (r *run) step(ctx context.Context, jobs []Job, now time.Time) (bool, error) {
-	day, count, open := r.summary(now)
+	quota := r.quota(now)
+	count := quota.started
 	var item *Item
 	for n := range r.Items {
 		if r.Items[n].Status == "starting" {
@@ -334,10 +337,10 @@ func (r *run) step(ctx context.Context, jobs []Job, now time.Time) (bool, error)
 		if !ok {
 			return false, nil
 		}
-		if open >= maxOpen {
+		if quota.open >= maxOpen {
 			return false, ErrCapacity
 		}
-		r.Items = append(r.Items, Item{JobID: j.ID, Company: j.Company, Title: j.Title, URL: safeURL(j.URL), Key: jobKey(j), Day: day, Status: "starting", Questions: []Question{}})
+		r.Items = append(r.Items, Item{JobID: j.ID, Company: j.Company, Title: j.Title, URL: safeURL(j.URL), Key: jobKey(j), Day: quota.day, StartedAt: now.UnixMilli(), Status: "starting", Questions: []Question{}})
 		item = &r.Items[len(r.Items)-1]
 		// Reserve before preparation. An interruption will resume this same job,
 		// including across midnight, without spending another slot or sending.

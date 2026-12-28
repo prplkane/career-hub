@@ -70,7 +70,10 @@ func validDailyFields(action string, fields map[string]json.RawMessage) bool {
 	keys := []string{"action", "revision"}
 	switch action {
 	case "configure":
-		if exactDailyObject(fields["settings"], "enabled", "limit", "titles", "exclude", "greenhouse", "resume_id", "introduction") == nil {
+		keysForSettings := []string{"enabled", "limit", "titles", "exclude", "greenhouse", "resume_id", "introduction"}
+		// Accept the original calendar-only shape or the exact new one.
+		if exactDailyObject(fields["settings"], keysForSettings...) == nil &&
+			exactDailyObject(fields["settings"], append(keysForSettings, "rolling")...) == nil {
 			return false
 		}
 		keys = append(keys, "settings")

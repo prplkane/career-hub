@@ -27,8 +27,8 @@ in [Daily applications](docs/guides/daily_applications.md).
 - **Application materials.** Build a job-specific resume plan and cover letter
   from approved evidence, edit them in constrained editors that flag stale or
   unsupported claims, and export DOCX, PDF or plain text.
-- **Daily applications.** Set a daily start limit, collect questions by
-  employer and review outstanding tasks in one place. A manual Greenhouse
+- **Daily applications.** Limit new starts over a rolling 24 hours or
+  a local calendar day. Review outstanding questions by employer. A manual Greenhouse
   check brings matching postings into Job Feed. Submission is manual by
   default, with an optional session setting for approved application emails.
 - **Application tracking.** A ledger records each application's status,

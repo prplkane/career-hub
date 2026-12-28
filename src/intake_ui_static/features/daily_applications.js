@@ -31,7 +31,7 @@ const needsReview = (i) => ["uncertain", "sending", "sent", "review", "blocked"]
 export function digest(view) {
   const count = (test) => view.items.filter(test).length;
   return [
-    [`${view.started}/${view.settings.limit}`, "started today"],
+    [`${view.started}/${view.settings.limit}`, view.settings.rolling ? "started in 24h" : "started today"],
     [count(needsReview), "to review"],
     [count((i) => i.status === "ready"), "ready"],
     [count((i) => i.status === "submitted" && i.submitted === view.today), "submitted today"],
@@ -150,6 +150,7 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
   const toggle = byId("daily-allow");
   const settingsPanel = byId("interface-settings-panel");
   let view, busy = false, stopped = false, editing = false, resumeLoaded = false;
+  let running = false;
   const saved = new Map();
 
   function report(error, target = message) {
@@ -169,12 +170,30 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
       draw();
     },
   });
+  function drawProgress() {
+    byId("daily-summary").innerHTML = digest(view);
+    byId("daily-pause").hidden = !running && !view.settings.enabled;
+    byId("daily-backlog").hidden = !view.queue_full;
+    const next = byId("daily-next");
+    next.hidden = !view.next_start_at || Boolean(view.queue_full);
+    if (!next.hidden) {
+      const time = next.querySelector("time");
+      const date = new Date(view.next_start_at);
+      time.dateTime = date.toISOString();
+      time.textContent = date.toLocaleString(document.documentElement.lang || undefined,
+        {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    }
+  }
+  window.addEventListener("careerhub:localechange", () => {
+    if (view) drawProgress();
+  });
   function draw(focus = "") {
     board.fill(view.watch);
-    byId("daily-summary").innerHTML = digest(view);
+    drawProgress();
     const c = view.settings;
     if (!editing) {
       byId("daily-limit").value = c.limit;
+      byId("daily-window").value = c.rolling ? "rolling" : "calendar";
       byId("daily-titles").value = c.titles;
       byId("daily-exclude").value = c.exclude;
       byId("daily-intro").value = c.introduction;
@@ -184,7 +203,6 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     }
     byId("daily-mode").textContent = view.armed ? "Email submission enabled for this session" :
       c.enabled ? "Daily starts on · manual submission" : "Manual starts · manual submission";
-    byId("daily-pause").hidden = !c.enabled;
     if (delivery.hidden || view.armed) toggle.checked = view.armed;
     byId("daily-authorized").hidden = !view.armed;
     byId("daily-authorized").textContent = view.armed ? [view.sender, ...view.allowlist.map((r) => `${r.company} → ${r.recipient}`)].join("\n") : "";
@@ -251,24 +269,50 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
   }
   async function run(automatic) {
     stopped = false;
-    const before = view.started;
-    let processed = 0;
-    do {
-      if (stopped) break;
-      if (!automatic) note("Preparing applications…");
-      const previous = view;
-      view = await post(automatic ? "tick" : "run");
-      processed++;
-      if (!automatic || previous.revision !== view.revision || previous.today !== view.today || previous.armed !== view.armed) draw();
-      if (view.more && view.settings.greenhouse) await new Promise((resolve) => setTimeout(resolve, 1200));
-    } while (view.more && processed < 25 && !editing);
-    if (view.started !== before) await refreshLedger();
-    if (!automatic && !stopped) note(view.started >= view.settings.limit ? "Daily limit reached. Unfinished work stays here." :
-      view.started === before ? "No new saved jobs match. Mark a job Apply or adjust your title matches." : "All matching jobs have been prepared or flagged for review.");
+    const before = view;
+    // One extra step can resume an interrupted reservation. The backend
+    // checks the window on every step, including when another client runs.
+    const steps = view.settings.limit + 1;
+    running = true;
+    if (!automatic) note("Preparing applications…");
+    drawProgress();
+    try {
+      for (let n = 0; n < steps && !stopped && !editing; n++) {
+        const result = await post(automatic ? "tick" : "run");
+        // A pause or disarm can finish before a slower preparation reply.
+        if (result.revision >= view.revision) view = result;
+        if (!view.more || stopped || editing) break;
+        // Keep counts live without rebuilding hundreds of question forms.
+        drawProgress();
+        if (view.settings.greenhouse) await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+    } finally {
+      running = false;
+      if (view.revision !== before.revision || view.today !== before.today || view.armed !== before.armed) {
+        draw();
+        await refreshLedger();
+      } else drawProgress();
+    }
+    if (!automatic && !stopped) note(editing ? "Settings changed. Save or start again to continue." :
+      view.queue_full ? "" : view.started >= view.settings.limit ? "Daily limit reached. Unfinished work stays here." :
+      view.revision === before.revision ? "No new saved jobs match. Mark a job Apply or adjust your title matches." : "All matching jobs have been prepared or flagged for review.");
   }
   const background = () => {
-    if (busy || editing || !view?.settings.enabled || !delivery.hidden) return;
-    void perform(async () => { await run(true); });
+    if (busy || editing || !view || !delivery.hidden) return;
+    if (view.settings.enabled) {
+      void perform(() => run(true));
+    } else if (panel.open && (view.started || view.items.length)) {
+      // Expiring slots change even when automatic preparation is off.
+      void perform(async () => {
+        const before = view;
+        const result = await api.dailyApplications();
+        if (result.revision < view.revision) return;
+        view = result;
+        if (view.revision !== before.revision || view.today !== before.today) draw();
+        else if (view.started !== before.started) drawProgress();
+        if (before.next_start_at && !view.next_start_at) note("");
+      });
+    }
   };
 
   form.addEventListener("input", () => { editing = true; });
@@ -277,7 +321,8 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     const start = event.submitter?.id !== "daily-save-settings";
     void perform(async () => {
       const settings = {
-        limit: Number(byId("daily-limit").value), titles: byId("daily-titles").value.trim(),
+        limit: Number(byId("daily-limit").value), rolling: byId("daily-window").value === "rolling",
+        titles: byId("daily-titles").value.trim(),
         exclude: byId("daily-exclude").value.trim(), introduction: byId("daily-intro").value.trim(),
         enabled: byId("daily-enabled").checked, greenhouse: byId("daily-greenhouse").checked,
         resume_id: resumeLoaded ? byId("daily-resume").value : view.settings.resume_id,

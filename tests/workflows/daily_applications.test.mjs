@@ -54,14 +54,49 @@ test("daily starts, review and later handoff stay separate from submissions", { 
       await page.locator(`[data-daily-intent="${jobs.one}"]`).click();
       await page.locator(`[data-daily-intent="${jobs.one}"][aria-pressed=true]`).waitFor();
     });
-    await step("start two, keep all known prompts together, prepare the email locally",async () => {
+    await step("reject 101 starts and configure a two-job rolling batch",async () => {
       await daily.locator(":scope > summary").click();
       await idle();
-      await page.locator("#daily-limit").fill("2");
+      const limit=page.locator("#daily-limit");
+      assert.equal(await limit.inputValue(),"5");
+      assert.equal(await page.locator("#daily-window").inputValue(),"rolling");
+      await limit.fill("101");
+      await page.locator("#daily-start").click();
+      assert.equal(await limit.evaluate((el)=>el.validity.rangeOverflow),true);
+      assert.equal(await daily.locator(".daily-card").count(),0);
+      await limit.fill("100");
+      assert.equal(await limit.evaluate((el)=>el.validity.valid),true);
+      await limit.fill("2");
       await page.locator("#daily-titles").fill("Platform Engineer");
       await page.locator("#daily-options > summary").click();
       await page.locator("#daily-intro").fill("I build tools that make routine work easier for operations teams.");
       await page.locator("#daily-options > summary").click();
+    });
+    await step("pause mid-batch, then resume despite a late response from the previous job",async () => {
+      const path = "**/api/daily-applications";
+      const captured = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      // The real server saves the first job before the browser sees its reply.
+      const delay = async route => {
+        if (route.request().postDataJSON()?.action !== "run") return route.fallback();
+        const response = await route.fetch();
+        captured.resolve(response.status());
+        await release.promise;
+        await route.fulfill({response});
+      };
+      await page.route(path,delay);
+      try {
+        await page.locator("#daily-start").click();
+        assert.equal(await captured.promise,200);
+        await page.locator("#daily-pause").click();
+        await page.locator("#daily-message").filter({hasText:"Daily starts and email submission are off."}).waitFor();
+      } finally {
+        release.resolve();
+      }
+      await idle();
+      await page.unroute(path,delay);
+      assert.equal(await daily.locator(".daily-card").count(),1);
+      assert.equal(await page.locator("#daily-pause").isVisible(),false);
       await page.locator("#daily-start").click();
       await idle();
       assert.equal(await daily.locator(".daily-card").count(),2,await daily.innerText());
@@ -98,7 +133,12 @@ test("daily starts, review and later handoff stay separate from submissions", { 
       await page.locator("#daily-start").click();
       await idle();
       assert.equal(await daily.locator(".daily-card").count(),2);
-      assert.match(await page.locator("#daily-summary").innerText(),/2\/2 started today/);
+      assert.match(await page.locator("#daily-summary").innerText(),/2\/2 started in 24h/);
+      const next=page.locator("#daily-next time");
+      assert.equal(await next.isVisible(),true);
+      const hours=(Date.parse(await next.getAttribute("datetime"))-Date.now())/3600000;
+      assert.ok(hours>23.9 && hours<=24);
+      assert.equal(await page.locator("#daily-window").inputValue(),"rolling");
     });
     await step("reconcile an externally confirmed application and inspect settings",async () => {
       await page.evaluate(async (id) => {
@@ -133,6 +173,7 @@ test("daily starts, review and later handoff stay separate from submissions", { 
       await shot("narrow.png");
     });
     await step("opt into startup, finish a third match, pause while keeping the queue",async () => {
+      await page.locator("#daily-window").selectOption("calendar");
       await page.locator("#daily-limit").fill("3");
       await page.locator("#daily-titles").fill("Data Analyst");
       await page.locator("#daily-options > summary").click();
@@ -144,6 +185,9 @@ test("daily starts, review and later handoff stay separate from submissions", { 
       await daily.locator(":scope > summary").click();
       await idle();
       assert.match(await page.locator("#daily-summary").innerText(),/3\/3 started today/);
+      assert.equal(await page.locator("#daily-window").inputValue(),"calendar");
+      const midnight=new Date(await page.locator("#daily-next time").getAttribute("datetime"));
+      assert.equal(midnight.getHours()+midnight.getMinutes()+midnight.getSeconds(),0);
       assert.equal(await daily.evaluate(el => el.scrollWidth<=el.clientWidth+1),true);
       await page.locator("#daily-pause").click();
       await page.locator("#daily-pause").waitFor({state:"hidden"});
@@ -151,7 +195,9 @@ test("daily starts, review and later handoff stay separate from submissions", { 
       assert.equal(await daily.locator(".daily-card").count(),3);
       await shot("phone-review.png");
       await item(jobs.three).locator("[data-answer]").fill("Remote preferred");
+      const nextLabel = await page.locator("#daily-next time").textContent();
       await page.evaluate(() => window.CareerHubLocale.applyPreference("ru"));
+      assert.notEqual(await page.locator("#daily-next time").textContent(),nextLabel);
       await daily.getByText("Ежедневные отклики",{exact:true}).waitFor();
       assert.equal(await item(jobs.three).locator("[data-answer]").inputValue(),"Remote preferred");
       assert.match(await item(jobs.three).innerText(),/What is your preferred office/);

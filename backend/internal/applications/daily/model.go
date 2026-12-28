@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	MaxLimit     = 25
-	maxOpen      = 100
+	MaxLimit     = 100
+	maxOpen      = 500
 	maxQuestions = 48
 	maxAnswer    = 4000
 	maxState     = 3 << 20
@@ -40,6 +40,7 @@ var (
 type Settings struct {
 	Enabled      bool   `json:"enabled"`
 	Limit        int    `json:"limit"`
+	Rolling      bool   `json:"rolling"`
 	Titles       string `json:"titles"`
 	Exclude      string `json:"exclude"`
 	Greenhouse   bool   `json:"greenhouse"`
@@ -99,6 +100,7 @@ type Item struct {
 	Key        string     `json:"key"`
 	Digest     string     `json:"digest"`
 	Day        string     `json:"day"`
+	StartedAt  int64      `json:"started_at,omitempty"`
 	Status     string     `json:"status"`
 	Reason     string     `json:"reason,omitempty"`
 	Submitted  string     `json:"submitted,omitempty"`
@@ -122,12 +124,14 @@ type State struct {
 type View struct {
 	Sendable []string `json:"sendable,omitempty"`
 	State
-	Today     string `json:"today"`
-	Started   int    `json:"started"`
-	More      bool   `json:"more"`
-	Armed     bool   `json:"armed"`
-	Allowlist []Rule `json:"allowlist,omitempty"`
-	Sender    string `json:"sender,omitempty"`
+	Today       string `json:"today"`
+	Started     int    `json:"started"`
+	NextStartAt int64  `json:"next_start_at,omitempty"`
+	QueueFull   bool   `json:"queue_full,omitempty"`
+	More        bool   `json:"more"`
+	Armed       bool   `json:"armed"`
+	Allowlist   []Rule `json:"allowlist,omitempty"`
+	Sender      string `json:"sender,omitempty"`
 }
 
 // Existing owners validate sources, perform each ledger mutation, and open
@@ -226,18 +230,6 @@ func (i *Item) classify() {
 		}
 	}
 }
-func (s *State) summary(now time.Time) (day string, started, open int) {
-	day = now.Format(time.DateOnly)
-	for _, i := range s.Items {
-		if i.Day == day {
-			started++
-		}
-		if i.Status != "submitted" && i.Status != "skipped" {
-			open++
-		}
-	}
-	return
-}
 func (s *State) find(id string) *Item {
 	for n := range s.Items {
 		if s.Items[n].JobID == id {
@@ -267,14 +259,16 @@ func (s *State) next(jobs []Job) (Job, bool) {
 	}
 	return Job{}, false
 }
-func initial() State { return State{Version: 1, Settings: Settings{Limit: 5}, Items: []Item{}} }
+func initial() State {
+	return State{Version: 1, Settings: Settings{Limit: 5, Rolling: true}, Items: []Item{}}
+}
 func (s *State) validate() error {
 	if s.Version != 1 || s.Revision < 0 || !s.Settings.valid() || len(s.Items) > 4000 {
 		return ErrUnavailable
 	}
 	seen := map[string]bool{}
 	for _, i := range s.Items {
-		if i.JobID == "" || seen[i.JobID] || len(i.Questions) > maxQuestions || i.Key == "" {
+		if i.StartedAt < 0 || i.JobID == "" || seen[i.JobID] || len(i.Questions) > maxQuestions || i.Key == "" {
 			return ErrUnavailable
 		}
 		if _, e := time.Parse(time.DateOnly, i.Day); e != nil {

@@ -1206,9 +1206,15 @@
               <div class="daily-body">
                 <form id="daily-settings" autocomplete="off">
                   <div class="daily-controls">
-                    <label><span>Daily limit</span><input id="daily-limit" type="number" min="1" max="25" required value="5"></label>
+                    <label><span>Starts (1–100)</span><input id="daily-limit" type="number" min="1" max="100" required value="5"></label>
+                    <label><span>Count starts over</span>
+                      <select id="daily-window">
+                        <option value="rolling">Rolling 24 hours</option>
+                        <option value="calendar">Local calendar day</option>
+                      </select>
+                    </label>
                     <label><span>Also include saved titles containing</span><input id="daily-titles" maxlength="500" placeholder="e.g. Software Engineer, Data Analyst"></label>
-                    <button type="submit" class="primary-button" id="daily-start">Start today</button>
+                    <button type="submit" class="primary-button" id="daily-start">Start now</button>
                     <button type="button" class="secondary-button" id="daily-refresh">Refresh</button>
                   </div>
                   <p>Jobs marked Apply come first. Leave titles blank to use only those jobs. Separate title matches with commas.</p>
@@ -1229,6 +1235,8 @@
                 </form>
                 <div class="daily-actions">
                   <span id="daily-mode"></span>
+                  <span id="daily-next" hidden><span>Next slot</span> · <time translate="no"></time></span>
+                  <span id="daily-backlog" hidden>500 open applications. Finish one or set one aside to continue.</span>
                   <button type="button" class="text-button" id="daily-pause" hidden>Pause daily starts</button>
                 </div>
                 <div class="daily-message" role="status" id="daily-message"></div>

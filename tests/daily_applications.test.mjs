@@ -16,6 +16,12 @@ test("evening summary separates prior starts, today’s submissions and uncertai
   }
 });
 
+test("rolling starts and calendar submissions have separate labels and counts", () => {
+  const summary=digest({today:"2026-12-28",settings:{rolling:true,limit:100},started:87,
+    items:[{...role,status:"submitted",submitted:"2026-12-28"},{...role,status:"submitted",submitted:"2026-12-27"}]});
+  assert.match(summary.replace(/<[^>]*>/g,""),/87\/100 started in 24h.*1 submitted today/);
+});
+
 test("employer, choices, answer and draft are text only", () => {
   const unsafe = '"><svg onload=alert(1)></svg>';
   const html = card({...role,job_id:unsafe,company:unsafe,title:unsafe,url:"javascript:alert(1)",
