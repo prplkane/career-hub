@@ -10,6 +10,12 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- [Browser assistant](docs/guides/browser_applications.md) lets a trusted
+  agent use saved postings and optional links from imported job alerts.
+  It groups unanswered fields by employer. You can explicitly save a
+  reusable answer, edit it or forget it. Browser access starts off and
+  expires when you close Career Hub. Web submission stays with you.
+
 - [Daily applications](docs/guides/daily_applications.md) adds a choice of
   1–100 starts over the last 24 hours or the local calendar day. New queues
   default to five rolling starts. Existing queues retain their calendar

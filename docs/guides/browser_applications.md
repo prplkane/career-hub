@@ -11,9 +11,12 @@ a local command client. The agent controls its own browser.
    title matches and save them in **Preparation settings**. New postings,
    including ones from job alerts, need a matching title. Exclusions still
    apply. A saved job marked **Apply** takes priority.
-2. In **Browser assistant**, optionally check **Include job links from
-   imported email** before enabling the session. This reads the most recent
-   100 unpromoted inbox or shortlisted email discoveries in Job Feed.
+2. To use job alerts, import an `.eml` file or sync your
+   [dedicated alert mailbox](email_alert_setup.md) into Job Feed first.
+   In **Browser assistant**, check **Include job links from imported
+   email** before enabling the session. The agent can request links from
+   the 100 most recent inbox or shortlisted email discoveries. Career Hub
+   skips alerts that already have saved jobs.
    To change the permission, stop access, adjust the checkbox and enable it
    again. This feature does not connect to a mailbox.
 3. Select **Enable for this session**, then **Copy browser task**. Paste into
