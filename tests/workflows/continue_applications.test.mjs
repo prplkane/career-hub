@@ -84,7 +84,13 @@ test("Continue working finds explicit unfinished applications across ledger page
       const drawer = page.locator("#job-application-section");
       await drawer.waitFor();
       assert.match(await drawer.locator("#application-detail-title").textContent(), /Synthetic Preparing Engineer/);
-      await page.locator("#application-status-select:enabled").selectOption("withdrawn");
+      const stage = page.locator("#application-status-select:enabled");
+      await stage.selectOption("withdrawn");
+      // The drawer loads the resume list and the application concurrently.
+      // Complete a real list refresh after editing, regardless of network order.
+      const loaded = await page.evaluate(async () => (await import("/features/resume_library.js")).loadResumeLibrary());
+      assert.equal(loaded, true);
+      assert.equal(await stage.inputValue(), "withdrawn", "a late resume refresh discarded the new stage");
       const [response] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith("/application/status") && r.request().method() === "POST"),
         page.locator("#save-application-status-button").click(),

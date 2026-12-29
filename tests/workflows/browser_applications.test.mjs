@@ -13,7 +13,8 @@ before(async () => {
   build = await buildFixture();
   executable = path.join(build.root, process.platform === "win32" ? "career-hub-agent.exe" : "career-hub-agent");
   await promisify(execFile)(process.env.CAREER_HUB_GO_EXECUTABLE || "go",
-    ["build", "-buildvcs=false", "-o", executable, "./cmd/career-hub-agent"], {
+    // Match the desktop compiler flags so the test reuses its Go build cache.
+    ["build", "-buildvcs=false", "-trimpath", "-mod=readonly", "-ldflags=-buildid=", "-o", executable, "./cmd/career-hub-agent"], {
       cwd:path.join(repo,"backend"), windowsHide:true, timeout:120_000,
       env:{...process.env, CGO_ENABLED:"0", GOTOOLCHAIN:"local"},
     });

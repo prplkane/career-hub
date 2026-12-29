@@ -2975,7 +2975,7 @@ async function initialize() {
     initProfile({ ensureViewData });
     initEducation();
     initIntakeReview({ loadResumeCollections, navigateToView, openSkillQuickAction });
-    initResumeLibrary({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace });
+    initResumeLibrary({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace });
     initApplicationMaterials({ closeApplicationDrawer, confirmReviewNavigation, coverLetterSummary, selectJob, switchView });
     initJobInstructions({ loadSelectedJobSource });
     initJobDigest({ hideJobEditForm });

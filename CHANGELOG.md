@@ -10,6 +10,9 @@ change is called out under **Changed** with its migration path.
 
 ## [Unreleased]
 
+- Opening an application and changing its stage while the resume list loads
+  keeps the selected stage until you save it.
+
 - [Browser assistant](docs/guides/browser_applications.md) lets a trusted
   agent use saved postings and optional links from imported job alerts.
   It groups unanswered fields by employer. You can explicitly save a
