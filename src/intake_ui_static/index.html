@@ -1240,6 +1240,28 @@
                   <button type="button" class="text-button" id="daily-pause" hidden>Pause daily starts</button>
                 </div>
                 <div class="daily-message" role="status" id="daily-message"></div>
+                <div class="browser-tools">
+                  <details id="browser-assistant">
+                    <summary><strong>Browser assistant</strong><span id="browser-state">Off</span></summary>
+                    <p>Let a local agent read job links and fill matching fields in its browser. You handle tests, declarations and submission.</p>
+                    <p>Only enable a trusted agent. It can see matching profile details and answers until you stop access or close Career Hub.</p>
+                    <label class="daily-check"><input type="checkbox" id="browser-email">Include job links from imported email</label>
+                    <div class="daily-actions">
+                      <button type="button" class="secondary-button compact-button" id="browser-toggle">Enable for this session</button>
+                      <button type="button" class="primary-button compact-button" id="browser-copy" hidden>Copy browser task</button>
+                    </div>
+                    <p id="browser-hint">For new postings, save a title match above. Paste the task into Codex or Claude with browser and local command access.</p>
+                    <textarea id="browser-task" rows="5" readonly translate="no" hidden aria-label="Browser task"></textarea>
+                    <div class="daily-message" role="status" id="browser-message"></div>
+                  </details>
+                  <details id="answer-bank">
+                    <summary><strong>Saved answers</strong></summary>
+                    <p>Only answers you ask to remember are reused. Editing or forgetting one affects future fills. Existing application drafts stay on their cards.</p>
+                    <div id="answer-list"></div>
+                    <button type="button" class="text-button" id="answer-refresh">Reload saved answers</button>
+                    <div class="daily-message" role="status" id="answer-message"></div>
+                  </details>
+                </div>
                 <div id="daily-cards"></div>
               </div>
             </details>

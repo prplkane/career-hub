@@ -94,7 +94,9 @@ func validDailyFields(action string, fields map[string]json.RawMessage) bool {
 			return false
 		}
 		keys = append(keys, "filter")
-	case "run", "refresh", "tick", "disarm", "pause", "forget_board", "disable_board", "enable_board":
+	case "run", "refresh", "tick", "disarm", "pause", "forget_board", "disable_board", "enable_board", "disable_browser":
+	case "enable_browser":
+		keys = append(keys, "include_email")
 	case "answer", "append":
 		keys = append(keys, "job_id", "answers")
 	case "deliver":

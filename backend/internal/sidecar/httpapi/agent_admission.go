@@ -48,7 +48,7 @@ func agentRoute(method, path string) bool {
 		// /api/registry is the read-only skills catalog the assess-job skill
 		// checks before registering an exact JD technology.
 		return true
-	case method == http.MethodPost && (path == "/api/agent/analyze" || path == "/api/agent/prepare"):
+	case method == http.MethodPost && (path == "/api/agent/analyze" || path == "/api/agent/prepare" || browserCommand(path) != ""):
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, "/api/jobs/")

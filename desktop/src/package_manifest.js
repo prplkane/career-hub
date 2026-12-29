@@ -12,7 +12,7 @@ const GO_MANIFEST_SCHEMA_VERSION = 3;
 const GO_AGENT_CLIENT = Object.freeze({
   executable: "career-hub-agent.exe",
   contract_version: 4,
-  commands: Object.freeze(["analyze", "prepare", "context", "material-context", "save-material", "render-material", "save-draft", "registry-add-exact", "record-submission"]),
+  commands: Object.freeze(["analyze", "prepare", "context", "material-context", "save-material", "render-material", "save-draft", "registry-add-exact", "record-submission", "browser-queue", "browser-start", "browser-form", "remember-answer"]),
 });
 const GO_LAYOUT = "go-onedir";
 const GO_VERSION = "go1.27.5";

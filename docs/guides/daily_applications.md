@@ -85,6 +85,17 @@ flowchart TD
 One waiting employer never blocks the rest of the batch. The open app
 shows outstanding reviews, ready work and recorded submissions together.
 
+## Use a browser agent
+
+In **Browser assistant**, choose whether to include imported job links.
+Enable the current session and select **Copy browser task**. Paste it into a
+trusted agent with a browser and local command access. It can inspect the
+posting and fill matching fields. New starts share this queue's limit.
+**Saved answers** lets you edit or forget explicit reusable answers.
+
+Read [Browser applications](browser_applications.md) for prerequisites,
+supported links, privacy and how to resume a card.
+
 ## Evening review
 
 Open **Applications → Daily applications**. Starts use the chosen window.
@@ -246,7 +257,7 @@ Synthetic tests cannot establish real-world coverage or time savings.
 | Direct email | Use explicit resume-only instructions. Require fresh confirmation for reviewed answers. |
 | Published board data | Use documented public reads. The Greenhouse submission endpoint needs employer credentials. |
 | Other websites | Keep the paired extension for attended fill. Hand off when a form hides pages, changes requirements or requires a test. |
-| Computer use | Evaluate an [attended browser](https://learn.chatgpt.com/docs/browser?surface=app) for unusual forms. A future [computer-use adapter](https://developers.openai.com/api/docs/guides/tools-computer-use) needs isolation, allowed destinations, protected credentials and separate approvals. No browser session is passed to a background worker. |
+| Computer use | [Browser applications](browser_applications.md) uses the chosen agent's own browser for a user-initiated session. Measure matching accuracy and unresolved fields per posting. No browser session is passed to a background worker. |
 | Materials | Reuse [application editors](application_materials.md) and [resume versions](base_resume_versions.md). The user selects the exact PDF for unattended email. |
 
 The first digest is in the app. A user-selected Telegram or email summary

@@ -31,6 +31,10 @@ in [Daily applications](docs/guides/daily_applications.md).
   a local calendar day. Review outstanding questions by employer. A manual Greenhouse
   check brings matching postings into Job Feed. Submission is manual by
   default, with an optional session setting for approved application emails.
+- **[Browser assistant](docs/guides/browser_applications.md).** Ask a trusted
+  local agent to inspect job postings, fill matching fields and group open
+  questions in Career Hub. Explicitly remember short answers, then edit or
+  forget them in the app. Your chosen agent may process data remotely.
 - **Application tracking.** A ledger records each application's status,
   materials and history, with explicit backup and restore.
 - **Data Home encryption.** Windows-account unlock, a printable recovery key

@@ -1,4 +1,5 @@
 import { api } from "../ui/api.js";
+import { initBrowserApplications } from "./browser_applications.js";
 import { initBoardCheck } from "./board_check.js";
 import { escapeHtml } from "../ui/primitives.js";
 
@@ -22,6 +23,7 @@ const reasons = {
   manual_email: "The posting includes email instructions. Check the draft, attach your resume and send it yourself.",
   local_only: "Only saved text was checked. Public Greenhouse questions are off.",
   check_form: "Check the employer form for questions that were not in the description.",
+  browser: "These are the fields seen so far. After saving, ask the agent to resume this form.",
 };
 const sourceNames = { profile: "Profile", saved: "Saved answer", draft: "Review draft", employer: "On employer site", you: "Your answer" };
 const priority = ["uncertain", "sending", "sent", "review", "blocked", "starting", "ready", "submitted", "skipped"];
@@ -38,7 +40,7 @@ export function digest(view) {
   ].map(([n, label]) => `<span><b>${text(n)}</b> <span>${label}</span></span>`).join("");
 }
 
-function question(q, n, all) {
+function question(q, n, all, reusable = false) {
   const progress = `<span>Question</span> ${n+1} <span>of</span> ${all.length}`;
   const system = q.action && ["Review the employer's privacy and disclosure steps","Check the posting for additional instructions"].includes(q.prompt);
   const title = `<span class="daily-progress"><span>${progress}</span> <span>${sourceNames[q.source] || "Your answer"}</span></span>
@@ -50,18 +52,19 @@ function question(q, n, all) {
       `<option translate="no" value="${text(c)}" ${q.answer === c ? "selected" : ""}>${text(c)}</option>`).join("")}</select>`
     : `<textarea data-answer maxlength="4000" rows="${q.answer.length > 100 ? 4 : 2}" translate="no">${text(q.answer)}</textarea>`;
   return `<div class="daily-question"><label>${title}${field}</label>
-    <button type="button" class="text-button" data-act="copy-answer">Copy answer</button>
+    <div class="daily-actions"><button type="button" class="text-button" data-act="copy-answer">Copy answer</button>
+      ${reusable ? '<button type="button" class="text-button" data-act="remember">Remember answer</button>' : ""}</div>
   </div>`;
 }
 
 // Keep the employer's field order, even when a completed group is folded.
 // The saved answer array and question numbers always use that same order.
-function questionList(questions) {
+function questionList(questions, rememberable) {
   const automatic = (q) => q && !pending(q) && (q.source === "profile" || q.source === "saved");
   const rows = [];
   for (let n = 0; n < questions.length;) {
     if (!automatic(questions[n])) {
-      rows.push(question(questions[n], n, questions));
+      rows.push(question(questions[n], n, questions, Array.isArray(rememberable) && rememberable.includes(n)));
       n++;
       continue;
     }
@@ -88,7 +91,7 @@ function emailDraft(i) {
   </section>`;
 }
 
-export function card(i, expanded, canSend = false) {
+export function card(i, expanded, canSend = false, canBrowse = false, rememberable = []) {
   const questions = i.questions || [];
   const count = questions.length;
   const remaining = questions.filter(pending).length;
@@ -114,7 +117,7 @@ export function card(i, expanded, canSend = false) {
         <button type="button" class="text-button" data-act="open">Open workspace</button>
       </div>
       ${reason ? `<p>${text(reason)}</p>` : ""}
-      ${reviewable ? `<div class="daily-questions">${questionList(questions)}</div>
+      ${reviewable ? `<div class="daily-questions">${questionList(questions, rememberable)}</div>
         ${emailDraft(i)}
         <details class="daily-more"><summary>Add questions from another page</summary>
           <label>One prompt per line<textarea rows="3" data-extra maxlength="12000"></textarea></label>
@@ -122,6 +125,7 @@ export function card(i, expanded, canSend = false) {
         </details>` : ""}
       <div class="daily-actions">
         ${reviewable && count ? btn("answer","Save answers and continue",true) : ""}
+        ${canBrowse && reviewable && i.reason === "browser" ? btn("resume-browser","Copy task to resume") : ""}
         ${canSend ? btn("deliver","Send reviewed email",true) : ""}
         ${i.status === "ready" || i.status === "uncertain" ? btn("confirm","I submitted today") : ""}
         ${i.status === "sent" ? btn("confirm","Record sent email") : ""}
@@ -129,6 +133,7 @@ export function card(i, expanded, canSend = false) {
         ${i.status === "blocked" ? btn("retry","Retry preparation") : ""}
         ${!close && !uncertain ? btn("skip","Set aside") : ""}
       </div>
+      <div class="daily-message" role="status" data-card-message></div>
     </div>
   </details>`;
 }
@@ -161,6 +166,20 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     target.classList.remove("error");
     target.textContent = value;
   }
+  const browser = initBrowserApplications({
+    change: async (action, status, includeEmail) => {
+      if (action === "disable_browser") {
+        // Stopping access takes priority over a slow preparation batch.
+        try { view = await post(action); draw(); }
+        catch (error) { report(error, status); }
+        return;
+      }
+      await perform(async () => {
+        view = await post(action, { include_email:includeEmail });
+        draw();
+      }, status);
+    },
+  });
   const board = initBoardCheck({
     loadDiscoveries,
     run: (task) => perform(task, byId("board-message")),
@@ -189,6 +208,7 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
   });
   function draw(focus = "") {
     board.fill(view.watch);
+    browser.draw(view);
     drawProgress();
     const c = view.settings;
     if (!editing) {
@@ -215,7 +235,7 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     const items = [...view.items].sort((a,b) => priority.indexOf(a.status)-priority.indexOf(b.status));
     if (focus) opened.add(focus);
     if (!opened.size && items.some(needsReview)) opened.add(items.find(needsReview).job_id);
-    cards.innerHTML = items.map((item) => card(item,opened.has(item.job_id),view.sendable?.includes(item.job_id))).join("") ||
+    cards.innerHTML = items.map((item) => card(item,opened.has(item.job_id),view.sendable?.includes(item.job_id),view.browser_enabled,view.rememberable?.[item.job_id])).join("") ||
       '<p class="daily-empty">Mark a saved job Apply below or enter a title match to start your first batch.</p>';
     for (const el of cards.querySelectorAll(".daily-card")) {
       for (const group of el.querySelectorAll(".daily-filled")) {
@@ -224,11 +244,12 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
       const draft = saved.get(el.dataset.job);
       if (!draft) continue;
       const item = items.find((i) => i.job_id === el.dataset.job);
-      if (draft.digest !== item.digest || draft.prompts !== JSON.stringify(item.questions.map((q) => q.prompt))) {
+      if (draft.digest !== item.digest || draft.prompts.some((p, n) => p !== item.questions[n]?.prompt)) {
         saved.delete(el.dataset.job);
         continue;
       }
       el.querySelectorAll("[data-answer]").forEach((field,n) => {
+        if (draft.answers[n] == null) return;
         if (field.type === "checkbox") field.checked = Boolean(draft.answers[n]);
         else field.value = draft.answers[n];
       });
@@ -237,7 +258,7 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     }
     if (!focus && fieldIndex >= 0) {
       const old = Array.from(cards.children).find((el) => el.dataset.job === activeJob.dataset.job);
-      const field = old?.querySelectorAll("[data-answer], [data-extra]")[fieldIndex];
+      const field = active.hasAttribute("data-extra") ? old?.querySelector("[data-extra]") : old?.querySelectorAll("[data-answer]")[fieldIndex];
       field?.focus({ preventScroll:true });
       if (field?.tagName === "TEXTAREA") field.setSelectionRange(active.selectionStart,active.selectionEnd);
     }
@@ -259,7 +280,14 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     try {
       if (!view) view = await api.dailyApplications();
       await task();
-    } catch (error) { report(error,target); }
+    } catch (error) {
+      if (error?.payload?.error_code === "DAILY_CHANGED") {
+        // Another client may have appended controls while this card was open.
+        // Reconcile the UI only. Never replay a save, confirmation or delivery.
+        try { view = await api.dailyApplications(); draw(); } catch { /* show the original failure */ }
+      }
+      report(error,target);
+    }
     finally { busy = false; panel.setAttribute("aria-busy","false"); }
   }
   async function refresh() {
@@ -373,8 +401,9 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     const el = event.target.closest(".daily-card");
     if (!el) return;
     const i = view.items.find((item) => item.job_id === el.dataset.job);
-    saved.set(i.job_id,{ digest:i.digest, prompts:JSON.stringify(i.questions.map((q) => q.prompt)),
-      answers:answers(el),extra:el.querySelector("[data-extra]")?.value || "" });
+    const edits = answers(el).map((value, n) => value === (i.questions[n]?.answer || "") ? null : value);
+    saved.set(i.job_id,{ digest:i.digest, prompts:i.questions.map((q) => q.prompt),
+      answers:edits,extra:el.querySelector("[data-extra]")?.value || "" });
   });
   cards.addEventListener("click", (event) => {
     const b = event.target.closest("[data-act]");
@@ -384,6 +413,18 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     const item = view.items.find((i) => i.job_id === id);
     const action = b.dataset.act;
     if (action === "open") { void openSavedJobWorkspace(id); return; }
+    const feedback = el.querySelector("[data-card-message]");
+    if (action === "resume-browser") {
+      if (saved.has(id)) { note("Save your answers before resuming this form.", feedback); return; }
+      void browser.copyTask(id, feedback);
+      return;
+    }
+    if (action === "remember") {
+      const field = b.closest(".daily-question").querySelector("[data-answer]");
+      const n = Array.from(el.querySelectorAll("[data-answer]")).indexOf(field);
+      if (item.questions[n]?.source === "you") void browser.remember(item.questions[n].prompt, field.value, feedback);
+      return;
+    }
     if (action === "copy" || action === "copy-answer") {
       const value = action === "copy" ? item.body : b.closest(".daily-question").querySelector("[data-answer]").value;
       if (!value) { note("Enter an answer first."); return; }
@@ -424,11 +465,11 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
       saved.delete(id);
       if (action === "append" && local) {
         // Keep unsaved edits local. Appending must never accept a draft.
-        saved.set(id,{ digest:current.digest, prompts:JSON.stringify(current.questions.map((q) => q.prompt)),
-          answers:current.questions.map((q,n) => local.answers[n] ?? q.answer),extra:"" });
+        saved.set(id,{ digest:current.digest, prompts:current.questions.map((q) => q.prompt),
+          answers:local.answers,extra:"" });
       }
       if (action === "answer" && local?.extra) {
-        saved.set(id,{ ...local,answers:current.questions.map((q) => q.answer) });
+        saved.set(id,{ ...local,answers:[] });
       }
       const next = view.items.find((i) => i.status === "review" && i.job_id !== id);
       // The server omits closed cards from earlier days. A successful
@@ -491,5 +532,20 @@ export function initDailyApplications({ openSavedJobWorkspace, refreshLedger, lo
     if (view.settings.enabled) await run(true);
     else if (view.items.length) { view = await post("refresh"); draw(); }
   });
+  let reading = false;
+  const syncBrowser = async () => {
+    if (!view?.browser_enabled || busy || reading || !panel.open || document.hidden) return;
+    reading = true;
+    try {
+      const latest = await api.dailyApplications();
+      if (!busy && latest.revision > view.revision) {
+        view = latest;
+        draw();
+      }
+    } catch (error) { report(error); }
+    finally { reading = false; }
+  };
+  document.addEventListener("visibilitychange", syncBrowser);
+  window.setInterval(syncBrowser, 8000);
   window.setInterval(background, 5 * 60 * 1000);
 }

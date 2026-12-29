@@ -34,8 +34,8 @@ accepted. Never point a test at private data.
 ## Native agent and maintenance
 
 Open Settings > Local agent connection to obtain the verified executable and
-current server address. All nine product commands use this running service;
-refresh after restart. Follow [agent workflows](agent_workflows.md) for
+current server address. All native agent commands use this running service.
+Refresh the connection after a restart. Follow [agent workflows](agent_workflows.md) for
 purpose/task arguments, confirmations and evidence boundaries.
 
 Backup, restore, interrupted-operation recovery and legacy document conversion

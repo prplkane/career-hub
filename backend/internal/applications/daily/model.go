@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/url"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"careerhub.local/backend/internal/agent/browserapply"
 	"careerhub.local/backend/internal/discovery"
 	"careerhub.local/backend/internal/discovery/publicjobresolver"
 )
@@ -49,6 +51,7 @@ type Settings struct {
 }
 
 type Request struct {
+	IncludeEmail      bool           `json:"include_email,omitempty"`
 	ConfirmedDelivery bool           `json:"confirmed_delivery,omitempty"`
 	Action            string         `json:"action"`
 	Confirmed         bool           `json:"confirmed_submitted,omitempty"`
@@ -122,7 +125,10 @@ type State struct {
 	NextCheck    int64       `json:"next_check,omitempty"`
 }
 type View struct {
-	Sendable []string `json:"sendable,omitempty"`
+	Rememberable   map[string][]int `json:"rememberable,omitempty"`
+	BrowserEmail   bool             `json:"browser_email"`
+	BrowserEnabled bool             `json:"browser_enabled"`
+	Sendable       []string         `json:"sendable,omitempty"`
 	State
 	Today       string `json:"today"`
 	Started     int    `json:"started"`
@@ -137,6 +143,9 @@ type View struct {
 // Existing owners validate sources, perform each ledger mutation, and open
 // verified resume bytes. The daily service never opens the database directly.
 type Owners interface {
+	EmailLeads(context.Context) ([]browserapply.Candidate, error)
+	BrowserIntake(context.Context, browserapply.Candidate, string) (string, error)
+	Remember(context.Context, browserapply.Entry) (bool, error)
 	Jobs(context.Context) ([]Job, error)
 	Capture(context.Context, discovery.CaptureRequest) (string, error)
 	SubmittedOn(context.Context, string) (string, error)
@@ -239,25 +248,50 @@ func (s *State) find(id string) *Item {
 	return nil
 }
 func (s *State) next(jobs []Job) (Job, bool) {
-	ids, keys := map[string]bool{}, map[string]bool{}
-	for _, i := range s.Items {
-		ids[i.JobID] = true
-		keys[i.Key] = true
+	for j := range s.candidates(jobs) {
+		return j, true
 	}
-	for _, j := range jobs {
-		if j.Applied || j.Status == "applied" || j.Status == "interview" || j.Status == "offer" || j.Status == "rejected" || j.Status == "withdrawn" || j.Status == "closed" || j.Decision == "skip" || j.Status == "preparing" {
-			keys[jobKey(j)] = true
+	return Job{}, false
+}
+
+// Retain the saved source key for change detection. Also compare recognized
+// posting and application URLs when excluding duplicates across entry points.
+func matchKey(link, key string) string {
+	if public := browserKey(link); public != "" {
+		return hash(public)
+	}
+	return key
+}
+
+// All start paths use the same priority, exclusions and duplicate identities.
+func (s *State) candidates(jobs []Job) iter.Seq[Job] {
+	return func(yield func(Job) bool) {
+		ids, keys := map[string]bool{}, map[string]bool{}
+		for _, i := range s.Items {
+			ids[i.JobID] = true
+			keys[i.Key] = true
+			keys[matchKey(i.URL, i.Key)] = true
 		}
-	}
-	// Prefer explicit intent to broad title matches, preserving ledger order.
-	for _, explicit := range []bool{true, false} {
 		for _, j := range jobs {
-			if (j.Decision == "apply") == explicit && eligible(j, s.Settings) && !ids[j.ID] && !keys[jobKey(j)] {
-				return j, true
+			if j.Applied || j.Status == "applied" || j.Status == "interview" || j.Status == "offer" || j.Status == "rejected" || j.Status == "withdrawn" || j.Status == "closed" || j.Decision == "skip" || j.Status == "preparing" {
+				keys[matchKey(j.URL, jobKey(j))] = true
+			}
+		}
+		// Prefer explicit intent to broad title matches, preserving ledger order.
+		for _, explicit := range []bool{true, false} {
+			for _, j := range jobs {
+				if (j.Decision == "apply") != explicit || !eligible(j, s.Settings) || ids[j.ID] {
+					continue
+				}
+				if key := matchKey(j.URL, jobKey(j)); !keys[key] {
+					keys[key] = true
+					if !yield(j) {
+						return
+					}
+				}
 			}
 		}
 	}
-	return Job{}, false
 }
 func initial() State {
 	return State{Version: 1, Settings: Settings{Limit: 5, Rolling: true}, Items: []Item{}}

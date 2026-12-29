@@ -26,6 +26,7 @@ var staticFiles = func() map[string]staticFile {
 		files["/fonts/"+name] = staticFile{"fonts/" + name, "font/woff2"}
 	}
 	files["/features/daily_applications.js"] = staticFile{"features/daily_applications.js", "text/javascript; charset=utf-8"}
+	files["/features/browser_applications.js"] = staticFile{"features/browser_applications.js", "text/javascript; charset=utf-8"}
 	files["/features/board_check.js"] = staticFile{"features/board_check.js", "text/javascript; charset=utf-8"}
 	return files
 }()

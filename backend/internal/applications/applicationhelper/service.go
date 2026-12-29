@@ -116,6 +116,10 @@ func validateRequest(r Request) *Error {
 		allowed = []string{"expected_revision", "answers"}
 	case "answers.save":
 		allowed = []string{"expected_revision", "question", "value_kind", "value"}
+	case "answers.remember":
+		allowed = []string{"question", "value"}
+	case "answers.edit":
+		allowed = []string{"expected_revision", "answer_id", "question", "value_kind", "value"}
 	case "answers.delete":
 		allowed = []string{"expected_revision", "answer_id"}
 	default:
@@ -181,7 +185,7 @@ func (s *Service) Run(ctx context.Context, request Request) (out *Outcome, probl
 		}
 		if problem != nil {
 			if problem.Code == "APPLICATION_HELPER_CONFIGURATION_INVALID" &&
-				(request.Operation == "answers.load" || request.Operation == "answers.save" || request.Operation == "answers.delete") {
+				answerOperation(request.Operation) {
 				problem.Code = "APPLICATION_ANSWER_INVALID"
 			}
 			problem.Committed = out.Committed
@@ -277,19 +281,20 @@ func (s *Service) prepare(ctx context.Context, r *reads, request Request) (*prep
 	if request.Operation == "demographics.load" || request.Operation == "demographics.save" {
 		path, class, conflictClass = DemographicsPath, "ApplicationDemographicsError", "ApplicationDemographicsRevisionConflict"
 	}
-	if request.Operation == "answers.load" || request.Operation == "answers.save" || request.Operation == "answers.delete" {
+	if answerOperation(request.Operation) {
 		path, conflictClass = AnswersPath, "ApplicationAnswerRevisionConflict"
 	}
-	mutating := request.Operation == "configuration.save" || request.Operation == "demographics.save" || request.Operation == "answers.save" || request.Operation == "answers.delete"
+	mutating := request.Operation == "configuration.save" || request.Operation == "demographics.save" ||
+		(answerOperation(request.Operation) && request.Operation != "answers.load")
 	expected := ""
-	if mutating {
+	if mutating && request.Operation != "answers.remember" {
 		var ok bool
 		expected, ok = plain(request.Fields["expected_revision"], 256)
 		if !ok || expected == "" {
 			return nil, invalid(class)
 		}
 	}
-	if request.Operation == "answers.delete" {
+	if request.Operation == "answers.delete" || request.Operation == "answers.edit" {
 		id, ok := plain(request.Fields["answer_id"], 64)
 		if !ok || !answerID.MatchString(id) {
 			return nil, invalid(class)
@@ -315,7 +320,17 @@ func (s *Service) prepare(ctx context.Context, r *reads, request Request) (*prep
 	if e != nil {
 		return nil, e
 	}
-	if mutating && expected != revision(content) {
+	if request.Operation == "answers.remember" {
+		// Create only, under the owner's existing lease. The agent gets a
+		// tiny receipt, never a bank revision, other answers or a replace API.
+		request.Fields, e = memoryEntry(answers, request.Fields)
+		if e != nil {
+			return nil, e
+		}
+		if request.Fields == nil {
+			return &prepared{response: []byte(`{"remembered":false}`)}, nil
+		}
+	} else if mutating && expected != revision(content) {
 		return nil, conflict(conflictClass)
 	}
 	if mutating {
@@ -363,7 +378,11 @@ func (s *Service) prepare(ctx context.Context, r *reads, request Request) (*prep
 	case DemographicsPath:
 		values = demographicsPayload(demo, content)
 	case AnswersPath:
-		values = answerPayload(answers, content)
+		if request.Operation == "answers.remember" {
+			values = map[string]any{"remembered": true}
+		} else {
+			values = answerPayload(answers, content)
+		}
 	}
 	result, e := response(ctx, values)
 	if e != nil {

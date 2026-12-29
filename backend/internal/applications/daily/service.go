@@ -7,23 +7,28 @@ import (
 	"sync/atomic"
 	"time"
 
+	"careerhub.local/backend/internal/applications/applicationhelper"
 	"careerhub.local/backend/internal/discovery/publicjobresolver"
 )
 
 // A single service belongs to a running Home. One tick claims at most one
 // job. This bounds provider calls and leaves room to pause between jobs.
 type Service struct {
-	senderDomain string
-	owners       Owners
-	store        stateFile
-	gate         chan struct{}
-	now          func() time.Time
-	fetch        func(context.Context, string) (publicjobresolver.BoardForm, error)
-	board        func(context.Context, string) (publicjobresolver.BoardListing, error)
-	send         func(context.Context, *permission, string, []byte) sendResult
-	armed        *permission
-	revoked      atomic.Uint64
-	authorized   uint64
+	senderDomain   string
+	owners         Owners
+	store          stateFile
+	gate           chan struct{}
+	now            func() time.Time
+	fetch          func(context.Context, string) (publicjobresolver.BoardForm, error)
+	board          func(context.Context, string) (publicjobresolver.BoardListing, error)
+	send           func(context.Context, *permission, string, []byte) sendResult
+	armed          *permission
+	revoked        atomic.Uint64
+	authorized     uint64
+	browserEnabled bool
+	browserEmail   bool
+	browserEpoch   uint64
+	browserRevoked atomic.Uint64
 }
 
 func New(root string, admitted func() error, owners Owners) *Service {
@@ -44,6 +49,10 @@ func (s *Service) Run(ctx context.Context, q Request) (json.RawMessage, error) {
 	if q.Action == "disarm" || q.Action == "pause" {
 		s.revoked.Add(1)
 	}
+	if q.Action == "pause" || q.Action == "disable_browser" {
+		s.browserRevoked.Add(1)
+	}
+	browserEpoch := s.browserRevoked.Load()
 	epoch := s.revoked.Load()
 	select {
 	case s.gate <- struct{}{}:
@@ -60,17 +69,25 @@ func (s *Service) Run(ctx context.Context, q Request) (json.RawMessage, error) {
 		return nil, err
 	}
 	r := run{data, previous, s}
-	if q.Action != "view" && q.Action != "disarm" && q.Action != "pause" && q.Revision != r.Revision {
+	if q.Action != "view" && q.Action != "disarm" && q.Action != "pause" && q.Action != "disable_browser" && q.Revision != r.Revision {
 		return nil, ErrChanged
 	}
 	now := s.now()
 	var more bool
 	switch q.Action {
 	case "view":
+	case "enable_browser":
+		if err = r.save(ctx); err == nil {
+			s.browserEnabled, s.browserEpoch, s.browserEmail = true, browserEpoch, q.IncludeEmail
+		}
+	case "disable_browser":
+		s.browserEnabled = false
+		err = r.save(ctx)
 	case "disarm":
 		// A pre-authorization browser tab cannot reuse a stale start request.
 		err = r.save(ctx)
 	case "pause":
+		s.browserEnabled = false
 		r.Settings.Enabled = false
 		err = r.save(ctx)
 	case "configure":
@@ -195,7 +212,7 @@ func (s *Service) Run(ctx context.Context, q Request) (json.RawMessage, error) {
 	}
 	quota := r.quota(s.now())
 	day := quota.day
-	v := View{State: r.State, Today: day, Started: quota.started, NextStartAt: quota.next,
+	v := View{State: r.State, Today: day, Started: quota.started, NextStartAt: quota.next, BrowserEnabled: s.browserActive(), BrowserEmail: s.browserActive() && s.browserEmail,
 		QueueFull: quota.open >= maxOpen, More: more && quota.open < maxOpen, Armed: s.armed != nil}
 	if s.armed != nil {
 		v.Allowlist = s.armed.rules
@@ -209,7 +226,38 @@ func (s *Service) Run(ctx context.Context, q Request) (json.RawMessage, error) {
 		}
 		r.offer(i, &v)
 	}
-	return encode(v)
+	return v.render()
+}
+
+// The eligibility hint lives only in the UI response. Compute once per
+// distinct label, and leave the stored queue and its size limit unchanged.
+func (v *View) render() (json.RawMessage, error) {
+	v.Rememberable = make(map[string][]int)
+	cache := map[string]bool{}
+	for _, i := range v.Items {
+		if i.Status != "review" && i.Status != "ready" {
+			continue
+		}
+		for n, q := range i.Questions {
+			if q.Action || q.Source != "you" || fieldLabels[normalized(q.Prompt)] != "" {
+				continue
+			}
+			allowed, ok := cache[q.Prompt]
+			if !ok {
+				allowed = applicationhelper.ReusableQuestion(q.Prompt)
+				cache[q.Prompt] = allowed
+			}
+			if allowed {
+				v.Rememberable[i.JobID] = append(v.Rememberable[i.JobID], n)
+			}
+		}
+	}
+	raw, e := encode(v)
+	if e == ErrCapacity && len(v.Rememberable) > 0 {
+		v.Rememberable = nil
+		return encode(v)
+	}
+	return raw, e
 }
 
 // Confirm records an external submission. It cannot send an email or submit a form.
@@ -318,6 +366,11 @@ func (r *run) reconcile(ctx context.Context, jobs []Job, now time.Time) bool {
 	return changed
 }
 
+func (r *run) reserve(j Job, now time.Time) *Item {
+	r.Items = append(r.Items, Item{JobID: j.ID, Company: j.Company, Title: j.Title, URL: safeURL(j.URL), Key: jobKey(j), Day: now.Format(time.DateOnly), StartedAt: now.UnixMilli(), Status: "starting", Questions: []Question{}})
+	return &r.Items[len(r.Items)-1]
+}
+
 func (r *run) step(ctx context.Context, jobs []Job, now time.Time) (bool, error) {
 	quota := r.quota(now)
 	count := quota.started
@@ -340,8 +393,7 @@ func (r *run) step(ctx context.Context, jobs []Job, now time.Time) (bool, error)
 		if quota.open >= maxOpen {
 			return false, ErrCapacity
 		}
-		r.Items = append(r.Items, Item{JobID: j.ID, Company: j.Company, Title: j.Title, URL: safeURL(j.URL), Key: jobKey(j), Day: quota.day, StartedAt: now.UnixMilli(), Status: "starting", Questions: []Question{}})
-		item = &r.Items[len(r.Items)-1]
+		item = r.reserve(j, now)
 		// Reserve before preparation. An interruption will resume this same job,
 		// including across midnight, without spending another slot or sending.
 		if e := r.save(ctx); e != nil {
@@ -352,16 +404,8 @@ func (r *run) step(ctx context.Context, jobs []Job, now time.Time) (bool, error)
 	if e := r.prepare(ctx, item, now, fresh); e != nil {
 		return false, e
 	}
-	if e := r.save(ctx); e != nil {
-		if e != ErrCapacity || item.Status == "sent" || item.Status == "sending" || item.Status == "uncertain" {
-			return false, e
-		}
-		item.minimize()
-		item.block("capacity")
-		if e = r.save(ctx); e != nil {
-			return false, e
-		}
-		return false, ErrCapacity
+	if e := r.savePrepared(ctx, item); e != nil {
+		return false, e
 	}
 	if count >= r.Settings.Limit {
 		return false, nil
@@ -369,12 +413,32 @@ func (r *run) step(ctx context.Context, jobs []Job, now time.Time) (bool, error)
 	_, more := r.next(jobs)
 	return more, nil
 }
+
+// Finish either kind of reservation even when a large draft exhausts the
+// store. A blocked card can be retried without leaving all starts suspended.
+func (r *run) savePrepared(ctx context.Context, item *Item) error {
+	e := r.save(ctx)
+	if e != ErrCapacity || item.Status == "sent" || item.Status == "sending" || item.Status == "uncertain" {
+		return e
+	}
+	item.minimize()
+	item.block("capacity")
+	if err := r.save(ctx); err != nil {
+		return err
+	}
+	return ErrCapacity
+}
+
 func (i *Item) block(reason string) {
 	i.Status = "blocked"
 	i.Reason = reason
 }
 
 func (r *run) prepare(ctx context.Context, i *Item, now time.Time, fresh bool) error {
+	return r.prepareLocal(ctx, i, now, fresh, r.Settings.Greenhouse)
+}
+
+func (r *run) prepareLocal(ctx context.Context, i *Item, now time.Time, fresh, readBoard bool) error {
 	s := r.service
 	j, e := s.owners.Source(ctx, i.JobID)
 	if e != nil || !active(j.Job) || j.Company != i.Company || j.Title != i.Title || jobKey(j.Job) != i.Key || j.Text == "" {
@@ -400,7 +464,7 @@ func (r *run) prepare(ctx context.Context, i *Item, now time.Time, fresh bool) e
 	i.Greenhouse = publicjobresolver.IsGreenhouse(j.URL)
 	i.Reason = ""
 	var form publicjobresolver.BoardForm
-	if i.Greenhouse && r.Settings.Greenhouse {
+	if i.Greenhouse && readBoard {
 		if r.BackoffUntil > now.Unix() {
 			i.block("provider")
 			return nil
@@ -413,7 +477,7 @@ func (r *run) prepare(ctx context.Context, i *Item, now time.Time, fresh bool) e
 		}
 	}
 	i.Questions, _ = collect(j, r.Settings, f, form)
-	if i.Greenhouse && !r.Settings.Greenhouse {
+	if i.Greenhouse && !readBoard {
 		i.Reason = "local_only"
 	}
 	var simple bool

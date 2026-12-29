@@ -1,0 +1,25 @@
+schema_version: 1
+skill_name: career-hub-browser-apply
+tool_contract:
+  module: career-hub-agent
+  version: 4
+  commands:
+  - browser-queue
+  - browser-start
+  - browser-form
+  - remember-answer
+tracked_paths:
+- backend/cmd/career-hub-agent/main.go
+- backend/cmd/career-hub-sidecar/browser.go
+- backend/internal/agent/browserapply
+- backend/internal/agent/agentmaterials/browser.go
+- backend/internal/applications/applicationhelper
+- backend/internal/applications/daily
+- backend/internal/sidecar/httpapi/browser.go
+- src/intake_ui_static/features/browser_applications.js
+- docs/guides/browser_applications.md
+tests:
+- backend/internal/sidecar/httpapi/browser_test.go
+- backend/internal/applications/daily/browser_test.go
+- backend/internal/applications/applicationhelper/memory_windows_test.go
+- tests/workflows/browser_applications.test.mjs

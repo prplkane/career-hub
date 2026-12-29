@@ -267,6 +267,13 @@ func saveAnswer(answers []answer, payload map[string]any, now string, newID func
 		return nil, e
 	}
 	index := slices.IndexFunc(answers, func(a answer) bool { return a.QuestionKey == key })
+	if id, edit := payload["answer_id"].(string); edit {
+		target := slices.IndexFunc(answers, func(a answer) bool { return a.ID == id })
+		if target < 0 || (index >= 0 && index != target) || !safeMemory(display, value) {
+			return nil, invalid("ApplicationHelperError")
+		}
+		index = target
+	}
 	if index < 0 {
 		if len(answers) >= MaxAnswers {
 			return nil, invalid("ApplicationHelperError")
@@ -278,7 +285,8 @@ func saveAnswer(answers []answer, payload map[string]any, now string, newID func
 		answers = append(answers, answer{ID: id, QuestionKey: key, CreatedAt: now})
 		index = len(answers) - 1
 	}
-	answers[index].Question, answers[index].ValueKind, answers[index].Value, answers[index].UpdatedAt = display, kind, value, now
+	answers[index].Question, answers[index].QuestionKey = display, key
+	answers[index].ValueKind, answers[index].Value, answers[index].UpdatedAt = kind, value, now
 	slices.SortStableFunc(answers, func(a, b answer) int {
 		return strings.Compare(textcompat.Fold(a.Question), textcompat.Fold(b.Question))
 	})

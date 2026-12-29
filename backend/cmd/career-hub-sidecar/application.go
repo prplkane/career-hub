@@ -99,17 +99,19 @@ func preparedApplicationWithPublicFetcher(w *readonly.Workspace, start protocol.
 		return out, problem
 	}
 	home, homeErr := w.StartupHome()
-	dailyActions := dailyOwners{w: w, helper: helper}
+	dailyActions := dailyOwners{w: w, helper: helper, intake: newIntakeDiagnosticCoordinator(w, start)}
 	if homeErr == nil {
 		dailyActions.writer = applicationwrite.New(start.DataRoot).PinnedToHome(home).PinnedToResources(start.ResourceRoot)
 	}
+	dailyService := daily.New(start.DataRoot, func() error {
+		if dailyActions.writer == nil {
+			return daily.ErrUnavailable
+		}
+		return w.CheckAdmission()
+	}, dailyActions)
 	actions := httpapi.ApplicationActions{Static: w.StaticAsset, Runtime: w.RuntimeInfo,
-		Daily: daily.New(start.DataRoot, func() error {
-			if dailyActions.writer == nil {
-				return daily.ErrUnavailable
-			}
-			return w.CheckAdmission()
-		}, dailyActions).Run,
+		Daily:        dailyService.Run,
+		Browser:      dailyService.Browser,
 		AgentContext: agentContextAction(w, start),
 		AgentAnalyze: agentContextAction(w, start),
 		AgentPrepare: agentPrepareAction(w, start),
@@ -358,7 +360,7 @@ func preparedApplicationWithPublicFetcher(w *readonly.Workspace, start protocol.
 				if e != nil {
 					code := "APPLICATION_HELPER_OPERATION_FAILED"
 					switch e.Code {
-					case "APPLICATION_HELPER_REVISION_CONFLICT", "APPLICATION_DEMOGRAPHICS_REVISION_CONFLICT", "APPLICATION_HELPER_CONFIGURATION_INVALID", "APPLICATION_DEMOGRAPHICS_INVALID":
+					case "APPLICATION_ANSWER_INVALID", "APPLICATION_ANSWER_REVISION_CONFLICT", "APPLICATION_HELPER_REVISION_CONFLICT", "APPLICATION_DEMOGRAPHICS_REVISION_CONFLICT", "APPLICATION_HELPER_CONFIGURATION_INVALID", "APPLICATION_DEMOGRAPHICS_INVALID":
 						code = e.Code
 					case "APPLICATION_HELPER_CANCELED":
 						code = "LOCAL_OPERATION_CANCELED"
