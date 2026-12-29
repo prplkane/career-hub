@@ -195,8 +195,14 @@ does not edit vocabulary or Career Vault records.
    cards stay in the queue overnight.
 2. In **Preparation settings**, optionally start new matches while the app
    stays open. Public questions for Greenhouse links have a separate switch.
-3. Open the same panel in the evening. Review the questions under each
-   company, finish any required employer steps and save your answers.
+3. To fill forms with an agent, open [Browser assistant](docs/guides/browser_applications.md),
+   choose whether to include imported job links and enable access for
+   this session. Copy the task into an agent that can use both a browser
+   and local commands. Keep Career Hub open.
+4. Open the same panel in the evening. Review the questions under each
+   company, save your answers and ask the agent to resume. Use **Remember
+   answer** only for responses you want to reuse. Finish personal steps
+   and submit on the employer site yourself.
    **Ready for handoff** still needs delivery. Record an external submission
    only after it happened.
 

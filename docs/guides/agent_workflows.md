@@ -15,7 +15,7 @@ The client sends reads and writes through the running service's owner. It does
 not discover a Data Home, start another writer or open the Data Home itself. It returns
 compact JSON and can pass reviewed typed drafts to the deterministic renderer;
 it performs no AI calls, scraping, external submission or email sending.
-All nine product commands are packaged with the desktop.
+The desktop packages all thirteen product commands.
 `audit` is a separate repository development tool and is not an agent executable
 command. Repo skills use this native connection.
 
@@ -32,6 +32,14 @@ command. Repo skills use this native connection.
 | `render-material` | Render and structurally validate DOCX, PDF, or TXT | Job-scoped local export only |
 | `registry-add-exact` | Add one reviewed exact JD technology | Private custom vocabulary; never evidence |
 | `record-submission` | Record a submission that happened outside Career Hub | Ledger, only with `--confirm-submitted` |
+| `browser-queue` | List active and eligible postings, optionally including imported job links | None |
+| `browser-start` | Start a matching posting or resume an existing application | Job intake, ledger and daily reservation as needed |
+| `browser-form` | Match empty fields to approved facts and collect review questions | One local card for the posting |
+| `remember-answer` | Save one short question and answer on an explicit request | Create only, with `--confirm-remember` |
+
+The last four commands require a session enabled in **Daily applications →
+Browser assistant**. See [Browser applications](browser_applications.md)
+for the browser task, exact JSON and review process.
 
 Use `--pretty` for inspection; omit it for the smaller agent payload. Use
 `--timings` only for one lightweight elapsed-time diagnostic on stderr; stdout
@@ -145,6 +153,7 @@ Discoverable instructions live in `.agents/skills/`:
 - `career-hub-assess-job`
 - `career-hub-tailor-resume`
 - `career-hub-write-application`
+- `career-hub-browser-apply`
 - `career-hub-audit-workflows` (explicit invocation only)
 
 Each skill has `agents/openai.yaml` and `references/contract.yaml`. The contract

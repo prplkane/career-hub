@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"careerhub.local/backend/internal/agent/browserapply"
 	"careerhub.local/backend/internal/applications/daily"
 	"careerhub.local/backend/internal/discovery/publicjobresolver"
 	"careerhub.local/backend/internal/email/emaildiagnostics"
@@ -61,6 +62,7 @@ type ApplicationError struct{ Code, Category string }
 // file-serving capability. The existing native services remain the only writers.
 type ApplicationActions struct {
 	Daily        func(context.Context, daily.Request) (json.RawMessage, error)
+	Browser      func(context.Context, browserapply.Request) (browserapply.Reply, error)
 	Static       func(context.Context, string) ([]byte, error)
 	Runtime      func(context.Context) (json.RawMessage, error)
 	Profile      func(context.Context, string, map[string]any, string) (*ApplicationOutcome, *ApplicationError)
@@ -143,6 +145,9 @@ func NewApplication(port int, version string, registry Registry, vault Vault, do
 }
 
 func applicationRoute(path string) bool {
+	if browserCommand(path) != "" || path == "/api/answer-memory" {
+		return true
+	}
 	switch path {
 	case "/api/daily-applications", "/api/demand-gaps":
 		return true
@@ -156,6 +161,14 @@ func applicationRoute(path string) bool {
 
 func (h *handler) serveApplication(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if cmd := browserCommand(path); cmd != "" {
+		h.serveBrowserAgent(w, r, cmd)
+		return
+	}
+	if path == "/api/answer-memory" {
+		h.serveAnswerMemory(w, r)
+		return
+	}
 	if path == "/api/daily-applications" {
 		h.serveDaily(w, r)
 		return
@@ -446,9 +459,13 @@ func (h *handler) applicationCallUnlockedWithStatus(w http.ResponseWriter, ctx c
 func applicationFailure(w http.ResponseWriter, out *ApplicationOutcome, code string, category ...string) {
 	status := http.StatusInternalServerError
 	switch code {
-	case "DAILY_INVALID", "DAILY_AUTHORIZATION":
+	case "AGENT_BROWSER_DISABLED", "AGENT_BROWSER_EMAIL_DISABLED":
+		status = 403
+	case "AGENT_BROWSER_LIMIT", "AGENT_BROWSER_JOB_MISMATCH", "AGENT_BROWSER_MEMORY_CONFLICT", "AGENT_BROWSER_CHANGED", "AGENT_BROWSER_CAPACITY":
+		status = 409
+	case "DAILY_INVALID", "DAILY_AUTHORIZATION", "AGENT_BROWSER_INVALID":
 		status = 400
-	case "DAILY_UNAVAILABLE":
+	case "DAILY_UNAVAILABLE", "AGENT_BROWSER_UNAVAILABLE":
 		status = 503
 	case "DAILY_CHANGED", "DAILY_CAPACITY":
 		status = 409

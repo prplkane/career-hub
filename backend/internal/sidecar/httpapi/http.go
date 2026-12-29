@@ -281,6 +281,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if h.application != nil {
+			if h.application.Browser != nil {
+				session["capabilities"].(map[string]any)["browser_applications"] = 1
+			}
 			if h.application.AgentPrepare != nil {
 				session["capabilities"].(map[string]any)["agent_prepare"] = 1
 			}

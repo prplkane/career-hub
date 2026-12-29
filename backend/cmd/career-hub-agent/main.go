@@ -15,14 +15,20 @@ import (
 
 	"careerhub.local/backend/internal/agent/agentcontext"
 	"careerhub.local/backend/internal/agent/agentmaterials"
+	"careerhub.local/backend/internal/agent/browserapply"
 	"careerhub.local/backend/internal/jobs/jobdigest"
 )
 
 const help = `Career Hub Go agent preview
 
-Commands: analyze, prepare, context, material-context, save-material, render-material, save-draft, registry-add-exact, record-submission
+Commands: analyze, prepare, context, material-context, save-material, render-material, save-draft, registry-add-exact, record-submission, browser-queue, browser-start, browser-form, remember-answer
 Required: --connection PATH (shown in Settings > Local agent connection); an optional
           --server http://127.0.0.1:PORT must match it; saved workflows require --job-id ID
+Browser: browser-queue [--include-email] [--offset N] lists eligible job links
+         browser-start --stdin reads {"job_id":"..."} or {url,title,company,text}
+         browser-form --stdin reads {job_id,url,fields:[{label,kind,choices?}]}
+         remember-answer --confirm-remember --stdin reads {question,answer}
+         Enable the browser session in Daily applications. No submission command.
 Analyze: (--job-id ID | --stdin | --source-file PATH) [--registry-mode off|exact-auto]
          source-only metadata: --company NAME --title TITLE --source-url URL
 Prepare: same source selection as Analyze; registers/starts preparation, never submits
@@ -80,6 +86,9 @@ func run(args []string, input io.Reader, output, diagnostic io.Writer) int {
 	postingID := flags.String("posting-id", "", "source posting identity for deduplication")
 	pretty := flags.Bool("pretty", false, "indent output")
 	timings := flags.Bool("timings", false, "print elapsed time without private data")
+	includeEmail := flags.Bool("include-email", false, "include links from imported email leads")
+	offset := flags.Int("offset", 0, "continue at the next queue offset")
+	remember := flags.Bool("confirm-remember", false, "explicitly save the user's exact question and answer")
 	parseErr := flags.Parse(args[1:])
 	fail := func(p *agentmaterials.Error) int {
 		failure := map[string]any{"schema_version": 1, "contract_version": agentmaterials.ContractVersion, "result": "failed", "error": p.Error(), "error_code": p.Code, "operation_state": p.State, "retryable": false}
@@ -118,8 +127,21 @@ func run(args []string, input io.Reader, output, diagnostic io.Writer) int {
 		return fail(err)
 	}
 	r := agentmaterials.Request{Command: args[0], JobID: *job, Kind: *kind, FileFormat: *format, Approve: *approve}
+	browser := browserapply.Command(r.Command)
 	invalidVocabularyFlag := false
 	flags.Visit(func(f *flag.Flag) {
+		if browser {
+			allowed := connectionFlag(f.Name) || f.Name == "pretty" || f.Name == "timings" ||
+				r.Command == browserapply.Queue && (f.Name == "offset" || f.Name == "include-email") ||
+				r.Command != browserapply.Queue && f.Name == "stdin" ||
+				r.Command == browserapply.Remember && f.Name == "confirm-remember"
+			invalidVocabularyFlag = invalidVocabularyFlag || !allowed
+			return
+		}
+		if f.Name == "confirm-remember" || f.Name == "include-email" || f.Name == "offset" {
+			invalidVocabularyFlag = true
+			return
+		}
 		if r.Command == "analyze" || r.Command == "prepare" {
 			switch f.Name {
 			case "server", "connection", "job-id", "pretty", "timings", "registry-mode", "stdin", "source-file", "company", "title", "source-url":
@@ -162,6 +184,30 @@ func run(args []string, input io.Reader, output, diagnostic io.Writer) int {
 	})
 	if invalidVocabularyFlag {
 		return invalid()
+	}
+	if browser {
+		r.Kind = ""
+		if r.Command == browserapply.Queue {
+			if *offset < 0 || *offset > 100000 {
+				return invalid()
+			}
+			r.Payload, _ = json.Marshal(map[string]any{"offset": *offset, "include_email": *includeEmail})
+		} else {
+			if !*stdin || r.Command == browserapply.Remember && !*remember {
+				return invalid()
+			}
+			raw, e := io.ReadAll(io.LimitReader(input, browserapply.MaxBody+1))
+			if e != nil || len(raw) > browserapply.MaxBody || !json.Valid(raw) {
+				return invalid()
+			}
+			if r.Command == browserapply.Remember {
+				raw, e = json.Marshal(map[string]any{"confirmed": true, "entry": json.RawMessage(raw)})
+				if e != nil || len(raw) > browserapply.MaxBody {
+					return invalid()
+				}
+			}
+			r.Payload = raw
+		}
 	}
 	if r.Command == "analyze" || r.Command == "prepare" {
 		r.Kind = ""
@@ -349,7 +395,7 @@ func run(args []string, input io.Reader, output, diagnostic io.Writer) int {
 			return invalid()
 		}
 		r.Payload = payload
-	} else if r.Command != "analyze" && r.Command != "prepare" && (*expected != "" || *stdin || *file != "" || *approve || r.Command == "material-context" && *format != "") {
+	} else if !browser && r.Command != "analyze" && r.Command != "prepare" && (*expected != "" || *stdin || *file != "" || *approve || r.Command == "material-context" && *format != "") {
 		return invalid()
 	}
 	budget := 45 * time.Second

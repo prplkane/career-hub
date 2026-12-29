@@ -24,6 +24,7 @@ type dailyOwners struct {
 	w      *readonly.Workspace
 	writer *applicationwrite.Service
 	helper *applicationhelper.Service
+	intake *intakeDiagnosticCoordinator
 }
 
 func dailyValue(v applications.Value) string {

@@ -1,7 +1,9 @@
 # Career Hub Application Session Prompt
 
-Use one task per job. Career Hub remains local-first; the agent is a reasoning
-and writing layer over deterministic local commands, not an application bot.
+Use this prompt for assessment, writing and record updates on one job.
+For a batch of postings, imported alerts or form filling, use
+[Browser assistant](browser_applications.md). It provides a separate task
+you can copy from the desktop.
 
 Paste this block with the complete JD or a saved job id:
 

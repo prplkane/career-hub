@@ -34,8 +34,8 @@ accepted. Never point a test at private data.
 ## Native agent and maintenance
 
 Open Settings > Local agent connection to obtain the verified executable and
-current server address. All nine product commands use this running service;
-refresh after restart. Follow [agent workflows](agent_workflows.md) for
+current server address. All native agent commands use this running service.
+Refresh the connection after a restart. Follow [agent workflows](agent_workflows.md) for
 purpose/task arguments, confirmations and evidence boundaries.
 
 Backup, restore, interrupted-operation recovery and legacy document conversion
@@ -51,7 +51,8 @@ deterministic user actions against a fresh synthetic Go service, use
 To reuse a freshly built sidecar, set `CAREER_HUB_SIDECAR_BINARY` to its executable
 path (absolute or relative to the repo root); an invalid path fails setup. The
 caller must ensure it matches the source being tested. Unset it to build locally
-again. Each scenario creates its own Home and prints evidence relative to OS
+again. The suite runs up to two independent workflow files at a time.
+Each scenario creates its own Home and prints evidence relative to OS
 temp, keeping personal usernames out of copied receipts.
 
 ```powershell

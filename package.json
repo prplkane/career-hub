@@ -8,7 +8,7 @@
     "build:local": "node desktop/scripts/build-local.cjs",
     "test": "npm run test:fast",
     "test:fast": "node --test tests/*.test.mjs tests/*.test.js tests/*.test.cjs",
-    "test:workflows": "node --test --test-concurrency=1 tests/workflows/*.test.mjs",
+    "test:workflows": "node --test --test-concurrency=2 tests/workflows/*.test.mjs",
     "check:local": "python -m scripts.local_checks",
     "check:quick": "python -m scripts.local_checks --profile quick",
     "check:broad": "python -m scripts.local_checks --profile broad",

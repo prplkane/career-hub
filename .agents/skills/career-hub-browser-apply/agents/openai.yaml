@@ -1,0 +1,4 @@
+interface:
+  display_name: "Career Hub Browser Assistant"
+  short_description: "Fill job forms and collect open questions for review."
+  default_prompt: "Use $career-hub-browser-apply to fill my eligible forms and group outstanding questions in Career Hub."

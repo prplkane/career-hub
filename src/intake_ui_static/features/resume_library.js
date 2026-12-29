@@ -20,7 +20,6 @@ let loadResumeCollections = null;
 let openApplicationResumeIntake = null;
 let openResumeReview = null;
 let prepareReviewForSource = null;
-let renderJobApplication = null;
 let renderJobWorkspaceMaterials = null;
 let uploadDocument = null;
 let openSavedJobWorkspace = null;
@@ -579,8 +578,9 @@ export async function loadResumeLibrary() {
     elements.applicationResumeMessage.className = "form-message application-resume-message error";
     elements.applicationResumeMessage.textContent = formatRequestError(error);
   } finally {
+    // Only the workspace uses this list. Redrawing the application drawer
+    // here would discard a stage change made while the request was pending.
     renderJobWorkspaceMaterials();
-    renderJobApplication();
   }
   return loaded;
 }
@@ -721,7 +721,7 @@ async function deleteResumeLibraryVersion(resumeId) {
 }
 
 export function initResumeLibrary(deps = {}) {
-  ({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobApplication, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace } = deps);
+  ({ loadResumeCollections, openApplicationResumeIntake, openResumeReview, prepareReviewForSource, renderJobWorkspaceMaterials, uploadDocument, openSavedJobWorkspace } = deps);
   elements.resumeLibrarySearch.addEventListener("input", renderResumeLibrary);
   elements.resumeLibraryDigestFilter.addEventListener("change", () => {
     state.resumeLibraryDigestFilter = elements.resumeLibraryDigestFilter.value;

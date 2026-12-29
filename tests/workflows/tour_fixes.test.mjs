@@ -149,7 +149,15 @@ test("Applications: keyboard stage steps wait for Enter, Escape restores", { tim
     await step("save a synthetic applied job", async () => {
       await page.goto(origin + "/#applications", { waitUntil: "domcontentloaded" });
       jobId = await createAppliedJob(page);
-      await page.reload({ waitUntil: "networkidle" });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      // Wait for this job to be editable. Background reads can outlive the
+      // ledger row, and a stage save is refused while its details are loading.
+      const row = page.locator(`.application-row[data-application-job-id="${jobId}"]`);
+      await row.getByRole("button", { name: "Details", exact: true }).click();
+      const stage = page.locator("#application-status-select:enabled");
+      await stage.waitFor();
+      assert.equal(await stage.inputValue(), "applied");
+      await page.locator("#close-application-drawer").click();
     });
     const select = () => page.locator(`.application-inline-status[data-application-job-id="${jobId}"]`);
     const message = page.locator("#application-ledger-message");

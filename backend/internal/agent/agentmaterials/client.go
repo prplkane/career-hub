@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"careerhub.local/backend/internal/agent/browserapply"
 	"careerhub.local/backend/internal/materials"
 )
 
@@ -174,6 +175,9 @@ func (Request) Format(s fmt.State, _ rune) {
 // Run never offers review mutation, application submission, a provider call or
 // filesystem writes. Only the owner-backed service can perform domain changes.
 func (c *Client) Run(ctx context.Context, r Request) ([]byte, *Error) {
+	if browserapply.Command(r.Command) {
+		return c.browser(ctx, r)
+	}
 	if r.Command == "prepare" {
 		return c.prepare(ctx, r)
 	}
